@@ -1,0 +1,10 @@
+{
+  "title": "Side quest",
+  "layout": "ticket",
+  "badge": "Bonus XP",
+  "lines": [
+    "Name a useless superpower",
+    "Pitch a movie in five words",
+    "Give your keyboard a backstory"
+  ]
+}

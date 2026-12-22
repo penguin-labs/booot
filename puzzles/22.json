@@ -1,0 +1,12 @@
+{
+  "rows": [
+    "DICE",
+    "DICE"
+  ],
+  "answer": "Pair of dice",
+  "decoys": [
+    "Roll again",
+    "Slice and dice",
+    "Square one"
+  ]
+}

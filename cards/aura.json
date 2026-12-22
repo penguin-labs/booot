@@ -1,0 +1,10 @@
+{
+  "title": "Aura scan",
+  "layout": "meter",
+  "badge": "Aura score",
+  "lines": [
+    "Mystery",
+    "Style",
+    "Side eye"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "description": "Woodland greens",
+  "operation": "gradient",
+  "colors": [
+    "#0b251b",
+    "#488c46",
+    "#fcf8ae"
+  ]
+}

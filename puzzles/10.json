@@ -1,0 +1,11 @@
+{
+  "rows": [
+    "EMIT"
+  ],
+  "answer": "Time reversal",
+  "decoys": [
+    "Time flies",
+    "Time out",
+    "Time limit"
+  ]
+}

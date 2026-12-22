@@ -1,0 +1,9 @@
+{
+  "description": "Purple dusk",
+  "operation": "gradient",
+  "colors": [
+    "#241649",
+    "#966dd9",
+    "#ffe4ff"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "title": "Arcade ranking",
+  "layout": "meter",
+  "badge": "Combo",
+  "lines": [
+    "Timing",
+    "Strategy",
+    "Button mashing"
+  ]
+}

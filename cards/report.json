@@ -1,0 +1,10 @@
+{
+  "title": "Report card",
+  "layout": "meter",
+  "badge": "Attendance",
+  "lines": [
+    "Daydreaming",
+    "Last minute prep",
+    "Snack breaks"
+  ]
+}

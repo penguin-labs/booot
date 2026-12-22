@@ -1,0 +1,10 @@
+{
+  "title": "Boss battle",
+  "layout": "meter",
+  "badge": "Boss level",
+  "lines": [
+    "Armor",
+    "Speed",
+    "Final form"
+  ]
+}

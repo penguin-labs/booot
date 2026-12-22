@@ -1,0 +1,10 @@
+{
+  "title": "Player stats",
+  "layout": "meter",
+  "badge": "Player level",
+  "lines": [
+    "Luck",
+    "Focus",
+    "Comebacks"
+  ]
+}

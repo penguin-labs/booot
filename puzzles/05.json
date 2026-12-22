@@ -1,0 +1,12 @@
+{
+  "rows": [
+    "STAND",
+    "I"
+  ],
+  "answer": "I understand",
+  "decoys": [
+    "Stand up",
+    "Last stand",
+    "Stand alone"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "rows": [
+    "HEAD",
+    "WATER"
+  ],
+  "answer": "Head above water",
+  "decoys": [
+    "Head start",
+    "Cold water",
+    "Underwater"
+  ]
+}

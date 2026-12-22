@@ -1,0 +1,11 @@
+{
+  "rows": [
+    "CYCLE CYCLE CYCLE"
+  ],
+  "answer": "Tricycle",
+  "decoys": [
+    "Bicycle",
+    "Life cycle",
+    "Round trip"
+  ]
+}

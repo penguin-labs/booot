@@ -9,10 +9,12 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-import artwork
+import canvas
+import posters
+from library import CARDS, FILTERS, STYLES
 
 log = logging.getLogger(__name__)
-STYLES = {**artwork.POSTERS, **artwork.FILTERS}
+
 slots = asyncio.Semaphore(2)
 limit = app_commands.checks.cooldown
 
@@ -27,7 +29,7 @@ async def avatar(user):
 
 async def picture(fn, *args, description):
     async with slots:
-        buf = await asyncio.to_thread(artwork.encode, fn, *args)
+        buf = await asyncio.to_thread(canvas.encode, fn, *args)
     return discord.File(buf, filename="booot.png", description=description[:1024])
 
 
@@ -74,6 +76,21 @@ class Panel(discord.ui.View):
         )
 
 
+class StylePicker(discord.ui.Select):
+    def __init__(self, title, items, row):
+        super().__init__(
+            placeholder=f"{title}   /   {items[0].title()} – {items[-1].title()}",
+            row=row,
+            options=[
+                discord.SelectOption(label=k.title(), value=k, description=STYLES[k])
+                for k in items
+            ],
+        )
+
+    async def callback(self, interaction):
+        await self.view.show(interaction, self.values[0])
+
+
 class Mixer(Panel):
     def __init__(self, owner, name, data, kind=None):
         super().__init__(owner)
@@ -81,10 +98,23 @@ class Mixer(Panel):
         self.data = data
         self.kind = kind
         self.busy = False
-        self.reroll.disabled = kind not in artwork.POSTERS and kind not in (
+        self.reroll.disabled = kind not in CARDS and kind not in (
             "pixel",
             "glitch",
+            "blocks",
+            "rain",
+            "snow",
         )
+
+        for row, (title, items) in enumerate(
+            [
+                ("Cards A", list(CARDS)[:20]),
+                ("Cards B", list(CARDS)[20:]),
+                ("Effects A", list(FILTERS)[:16]),
+                ("Effects B", list(FILTERS)[16:]),
+            ]
+        ):
+            self.add_item(StylePicker(title, items, row))
 
     async def show(self, interaction, kind):
         if self.busy:
@@ -97,7 +127,7 @@ class Mixer(Panel):
                 await interaction.response.defer()
             if kind:
                 file = await picture(
-                    artwork.render,
+                    posters.render,
                     kind,
                     self.name,
                     self.data,
@@ -105,46 +135,36 @@ class Mixer(Panel):
                 )
             else:
                 file = await picture(
-                    artwork.menu,
-                    description="Pick a style below or try /meme, /duel and /reflex.",
+                    posters.menu,
+                    description="Pick a style below or try /meme, /duel, /puzzle and /hunt.",
                 )
             self.kind = kind
-            self.reroll.disabled = kind not in artwork.POSTERS and kind not in (
+            self.reroll.disabled = kind not in CARDS and kind not in (
                 "pixel",
                 "glitch",
+                "blocks",
+                "rain",
+                "snow",
             )
             await self.publish(interaction, file)
         finally:
             self.busy = False
 
-    @discord.ui.select(
-        placeholder="Choose a poster or avatar effect",
-        options=[
-            discord.SelectOption(
-                label=k.title(),
-                value=k,
-                description=v,
-                emoji="🎨" if k in artwork.FILTERS else "🎟️",
-            )
-            for k, v in STYLES.items()
-        ],
+    @discord.ui.button(
+        row=4, label="Remix", style=discord.ButtonStyle.primary, emoji="🔄"
     )
-    async def choose(self, interaction, select):
-        await self.show(interaction, select.values[0])
-
-    @discord.ui.button(label="Remix", style=discord.ButtonStyle.primary, emoji="🔄")
     async def reroll(self, interaction, button):
         await self.show(interaction, self.kind)
 
     @discord.ui.button(
-        label="Surprise me", style=discord.ButtonStyle.success, emoji="✨"
+        row=4, label="Surprise me", style=discord.ButtonStyle.success, emoji="✨"
     )
     async def surprise(self, interaction, button):
         await self.show(
             interaction, random.choice([k for k in STYLES if k != self.kind])
         )
 
-    @discord.ui.button(label="Home")
+    @discord.ui.button(row=4, label="Home")
     async def home(self, interaction, button):
         await self.show(interaction, None)
 
@@ -222,7 +242,7 @@ class Studio(commands.Cog):
         await interaction.response.defer(thinking=True)
         user = member or interaction.user
         file = await picture(
-            artwork.render,
+            posters.render,
             "meme",
             user.display_name,
             await avatar(user),
@@ -242,7 +262,7 @@ class Studio(commands.Cog):
         me = interaction.user
         a, b = await asyncio.gather(avatar(me), avatar(member))
         file = await picture(
-            artwork.duel,
+            canvas.duel,
             (me.display_name, a),
             (member.display_name, b),
             description=f"{me.display_name} vs {member.display_name}",

@@ -1,0 +1,12 @@
+{
+  "rows": [
+    "TOP",
+    "SECRET"
+  ],
+  "answer": "Top secret",
+  "decoys": [
+    "Top hat",
+    "Secret agent",
+    "Secret garden"
+  ]
+}

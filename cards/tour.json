@@ -1,0 +1,10 @@
+{
+  "title": "World tour",
+  "layout": "ticket",
+  "badge": "Seat number",
+  "lines": [
+    "Bedroom Arena",
+    "Kitchen Stadium",
+    "Balcony Live"
+  ]
+}

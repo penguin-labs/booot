@@ -1,0 +1,10 @@
+{
+  "title": "Network check",
+  "layout": "meter",
+  "badge": "Ping in ms",
+  "lines": [
+    "Signal",
+    "Lag spikes",
+    "Router luck"
+  ]
+}

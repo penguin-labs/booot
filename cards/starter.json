@@ -1,0 +1,10 @@
+{
+  "title": "Starter kit",
+  "layout": "meter",
+  "badge": "Items",
+  "lines": [
+    "Headphones",
+    "Hoodies",
+    "Emergency snacks"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "rows": [
+    "MOON",
+    "BLUE"
+  ],
+  "answer": "Blue below the moon",
+  "decoys": [
+    "Blue moon",
+    "Moonlight",
+    "Full moon"
+  ]
+}

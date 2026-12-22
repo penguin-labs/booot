@@ -1,0 +1,12 @@
+{
+  "rows": [
+    "ONCE",
+    "TIME"
+  ],
+  "answer": "Once upon a time",
+  "decoys": [
+    "Out of time",
+    "Time lapse",
+    "Time out"
+  ]
+}

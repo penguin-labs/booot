@@ -1,0 +1,12 @@
+{
+  "rows": [
+    "MIND",
+    "MATTER"
+  ],
+  "answer": "Mind over matter",
+  "decoys": [
+    "Brain drain",
+    "Never mind",
+    "Peace of mind"
+  ]
+}

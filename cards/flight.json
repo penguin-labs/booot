@@ -1,0 +1,10 @@
+{
+  "title": "Boarding pass",
+  "layout": "ticket",
+  "badge": "Row",
+  "lines": [
+    "Cloud Nine",
+    "The weekend",
+    "Nap City"
+  ]
+}

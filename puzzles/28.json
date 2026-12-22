@@ -1,0 +1,12 @@
+{
+  "rows": [
+    "TOWN",
+    "TOWN"
+  ],
+  "answer": "Twin towns",
+  "decoys": [
+    "Ghost town",
+    "Downtown",
+    "Small town"
+  ]
+}

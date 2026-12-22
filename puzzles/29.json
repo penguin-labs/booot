@@ -1,0 +1,13 @@
+{
+  "rows": [
+    "STEP",
+    "STEP",
+    "STEP"
+  ],
+  "answer": "Step by step",
+  "decoys": [
+    "Backwards step",
+    "One step",
+    "First step"
+  ]
+}
