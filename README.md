@@ -1,6 +1,26 @@
-# Discord CAPTCHA bot
+# Booot • Discord image studio
 
-Six Python files, one Railway worker and an automatically created SQLite database. No separate database service or public web endpoint is required.
+Open **/studio** in Discord. Pick a style, tap **Surprise me**, or use **Remix** on randomized designs. The menu edits the same public message. Only the person who started it can use the controls. They expire after two minutes of inactivity.
+
+| Try | What happens |
+| --- | --- |
+| `/studio member:@friend` | Browse 16 designs using a friend's avatar. Leave the member blank for your own. |
+| `/wanted`, `/award`, `/news`, `/album` | Generate a snack bounty, award, parody headline or record sleeve. |
+| `/stats`, `/vibe`, `/fortune`, `/quest` | Roll fictional stats, a mood, a prediction or a challenge. |
+| `/comic`, `/pixel`, `/mirror`, `/glitch` | Transform a Discord avatar. |
+| `/thermal`, `/blueprint`, `/deepfry`, `/mosaic` | Try colour effects and pop art. |
+| `/meme caption:When the teacher says surprise test` | Caption an avatar with up to 100 characters. |
+| `/duel member:@friend` | Generate a random contest with a winner. |
+| `/reflex` | Tap when the button turns green. Times include network latency. |
+| `/choose options:chai, coffee, water` | Pick one entry at random. |
+
+All artwork is generated in memory with Pillow. If an avatar is unavailable, a smiley takes its place. Very long text may be shortened and some emoji or scripts may be missing from the installed font. The bot needs Attach Files in the channels where you use it. No extra API keys or environment changes are needed for an existing installation.
+
+Run offline tests with `python -m unittest discover -s tests`. Discord sync is mocked.
+
+## Verification and hosting
+
+Verification uses the same Railway worker and SQLite database. No separate database service or public web endpoint is required.
 
 ## Discord setup
 
@@ -11,11 +31,11 @@ Six Python files, one Railway worker and an automatically created SQLite databas
 
 ## Railway
 
-1. Extract the ZIP. Push its contents to a GitHub repository with main.py and Dockerfile at the root. Keep .env and database files out of Git.
+1. Use the repository with main.py and Dockerfile at the root. Keep .env and database files out of Git.
 2. In Railway create a project from the GitHub repository. Attach a volume to the service with mount path /data. Use one replica and keep sleeping disabled for continuous operation.
-3. Set DISCORD_TOKEN in the service's Variables. Leave DB_PATH unset for /data/verification.db. The example .env is for local use only. Optional DEV_GUILD_ID limits command sync to one test server. Omit it for global sync.
+3. Set DISCORD_TOKEN in the service's Variables. Leave DB_PATH unset for /data/verification.db. Keep .env local. Optional DEV_GUILD_ID limits command sync to one test server. Omit it for global sync.
 4. Deploy. The Docker build installs Python 3.12, the image font and dependencies. The start command is python main.py. No domain, HTTP health check or port is needed.
-5. Look for “Synced 22 commands” and “Ready as” in the logs. Check the volume if you see a database fallback warning. Configure the bot only after the volume is attached.
+5. Look for “Synced 43 commands” and “Ready as” in the logs. Check the volume if you see a database fallback warning. Configure the bot only after the volume is attached.
 
 ## First run
 
@@ -33,7 +53,7 @@ Six Python files, one Railway worker and an automatically created SQLite databas
 
 ## Local run
 
-Use Python 3.12. Copy .env.example to .env, set DISCORD_TOKEN there and keep DB_PATH=./verification.db. Run the following from the extracted folder. Stop the local copy before running the same bot on Railway.
+Use Python 3.12. Create .env, set DISCORD_TOKEN there and keep DB_PATH=./verification.db. Run the following from the extracted folder. Stop the local copy before running the same bot on Railway.
 
     python -m pip install -r requirements.txt
     python main.py

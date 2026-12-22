@@ -1,4 +1,4 @@
-"""Start the Discord verification worker."""
+"""Start the Booot image studio and verification worker."""
 import asyncio
 import logging
 import signal
@@ -7,6 +7,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+import studio
 from admin import Admin
 from config import DEV_GUILD_ID, LOG_LEVEL, TOKEN
 from database import Database
@@ -21,6 +22,7 @@ class VerificationBot(commands.Bot):
         intents.guilds = True
         intents.members = True
         super().__init__(command_prefix=commands.when_mentioned, intents=intents,
+                         activity=discord.Game("/studio • Pillow lab"),
                          help_command=None, allowed_mentions=discord.AllowedMentions.none())
         self.db = Database()
         self.tree.on_error = self.command_error
@@ -28,6 +30,7 @@ class VerificationBot(commands.Bot):
     async def setup_hook(self):
         await self.add_cog(Verification(self))
         await self.add_cog(Admin(self))
+        await studio.install(self)
         self.add_view(StartView())
         self.add_dynamic_items(ReviewButton)
         guild = discord.Object(id=DEV_GUILD_ID) if DEV_GUILD_ID else None
@@ -40,7 +43,9 @@ class VerificationBot(commands.Bot):
         log.info("Ready as %s in %d servers", self.user, len(self.guilds))
 
     async def command_error(self, interaction, error):
-        if isinstance(error, app_commands.CheckFailure):
+        if isinstance(error, app_commands.CommandOnCooldown):
+            message = f"Try again in {error.retry_after:.1f} seconds."
+        elif isinstance(error, app_commands.CheckFailure):
             message = "You don't have permission to use that command here."
         else:
             log.error("Slash command failed", exc_info=error)
