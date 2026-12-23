@@ -32,6 +32,8 @@ class SocialStorageTests(unittest.TestCase):
     def test_private_and_optin_public(self):
         self.assertEqual(self.db.page(11,303,"home"),[self.a])
         self.assertEqual(self.db.page(11,303,"explore"),[self.a])
+        self.assertEqual(self.db.settings(22)["public"],1)
+        self.db.configure(22,public=False)
         with self.assertRaisesRegex(ValueError,"Public discovery"):
             self.db.publish(22,202,"Second","Hello world!","art",None,True,now=200002)
         self.db.configure(22,public=True)
@@ -126,7 +128,7 @@ class DiscordTests(unittest.IsolatedAsyncioTestCase):
             with patch.dict("os.environ",{"DEV_GUILD_ID":"0"}):
                 await bot.setup_hook()
             self.assertEqual({c.name for c in bot.tree.get_commands()},
-                             {"feed","post","profile","settings"})
+                             {"feed","post","profile","settings","help"})
             self.assertFalse(bot.intents.members)
             self.assertFalse(bot.intents.message_content)
             view=Feed(bot,11,101)
@@ -135,3 +137,65 @@ class DiscordTests(unittest.IsolatedAsyncioTestCase):
             view.stop()
         finally:
             await bot.close()
+
+
+class GlobalNetworkTests(unittest.TestCase):
+    def setUp(self):
+        import time
+        self.db=Store(":memory:")
+        self.now=int(time.time())
+        self.db.settings(123)
+        self.db.settings(456)
+    def tearDown(self):
+        self.db.close()
+
+    def test_new_guilds_publish_globally_by_default(self):
+        self.assertEqual(self.db.settings(123)["public"],1)
+        self.assertEqual(self.db.settings(456)["public"],1)
+        pid=self.db.publish(123,100,"A","Hello world!",tag="art",now=self.now)
+        self.assertTrue(self.db.eligible(pid,456)["public"])
+        self.assertIn(pid,self.db.page(456,200,"for_you"))
+        self.assertIn(pid,self.db.page(456,200,"explore"))
+
+    def test_private_and_existing_opt_out_preserved(self):
+        self.db.configure(123,public=False)
+        pid=self.db.publish(123,100,"A","Locally shared",public=False,now=self.now)
+        self.assertIsNone(self.db.eligible(pid,456))
+        with self.assertRaises(ValueError):
+            self.db.publish(123,100,"A","Attempt global",public=True,now=self.now)
+        # Turning off discovery never leaks previously private posts.
+        self.db.configure(123,public=True)
+        self.assertIsNone(self.db.eligible(pid,456))
+
+    def test_recommendation_topics_skips_mutes_and_trending(self):
+        a=self.db.publish(123,100,"A","A fresh story",tag="science",now=self.now-60)
+        b=self.db.publish(456,200,"B","Another creative story",tag="art",now=self.now-100)
+        c=self.db.publish(123,300,"C","Older story",tag="science",now=self.now-8*86400)
+        self.db.react(a,999,456,"like")
+        self.db.follow(999,100)
+        result=self.db.page(456,999,"for_you")
+        self.assertEqual(result[0],a)
+        self.assertIn(b,result)
+        self.assertNotIn(c,self.db.page(456,999,"trending"))
+        self.db.skip(999,a,456)
+        self.assertNotIn(a,self.db.page(456,999,"for_you"))
+        self.db.mute(999,200)
+        self.assertNotIn(b,self.db.page(456,999,"for_you"))
+        self.assertTrue(self.db.is_muted(999,200))
+        self.db.mute(999,200)
+        self.assertFalse(self.db.is_muted(999,200))
+        topics={row["tag"] for row in self.db.topics(456)}
+        self.assertIn("science",topics)
+        self.assertIn("art",topics)
+
+    def test_recommender_diversity(self):
+        from recommend import rank
+        posts=[{"id":i,"author":10 if i<9 else 20+i,"tag":"science",
+                "created":self.now,"likes":5,"comments":3}
+               for i in range(15)]
+        choices=rank(posts,999,now=self.now,limit=15)
+        self.assertEqual(len(choices),15)
+        self.assertLessEqual(sum(pid<9 for pid in choices[:8]),2)
+
+    def test_explainable_help_art(self):
+        self.assertEqual(art.help_card().size,(960,1000))

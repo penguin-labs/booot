@@ -8,7 +8,7 @@ import art
 
 log=logging.getLogger("social.views")
 RENDER_LIMIT=asyncio.Semaphore(3)
-MODES={"home":"Home","explore":"Explore","following":"Following","saved":"Saved","mine":"My Posts"}
+MODES={"for_you":"For You","trending":"Trending","explore":"Explore All","home":"My Server","following":"Following","saved":"Saved","mine":"My Posts"}
 
 async def avatar_bytes(bot,user_id):
     try:
@@ -76,10 +76,12 @@ class ReportModal(ui.Modal,title="Report this post"):
             else "You already reported that post.",ephemeral=True
         )
 
-class TextPostModal(ui.Modal,title="Share a text story"):
+class TextPostModal(ui.Modal,title="Share a story • global by default"):
     caption=ui.TextInput(label="Your story",style=discord.TextStyle.paragraph,max_length=700,
                          min_length=1,placeholder="A moment worth sharing…")
     tag=ui.TextInput(label="Topic (optional)",required=False,max_length=24,placeholder="art, code, music…")
+    audience=ui.TextInput(label="Audience: global or server",required=True,default="global",
+                          max_length=6,placeholder="Type global or server")
     def __init__(self,guild):
         super().__init__(timeout=180)
         self.guild=guild
@@ -88,12 +90,17 @@ class TextPostModal(ui.Modal,title="Share a text story"):
         topic=str(self.tag.value).strip().lower().lstrip("#")
         if topic and not re.fullmatch("[a-z0-9_-]{1,24}",topic):
             return await i.response.send_message("Use a short topic with letters, digits, _ or -.",ephemeral=True)
+        scope=str(self.audience.value).strip().lower()
+        if scope not in ("global","server"):
+            return await i.response.send_message("Type **global** or **server** for the audience.",ephemeral=True)
         try:
             post=i.client.store.publish(self.guild,i.user.id,i.user.display_name,
-                                        str(self.caption.value).strip(),topic)
+                                        str(self.caption.value).strip(),topic,public=scope=="global")
         except ValueError as e:
             return await i.response.send_message(str(e),ephemeral=True)
-        await i.response.send_message(f"Text story **#{post}** created! Open /feed to view it.",ephemeral=True)
+        await i.response.send_message(
+            f"Text story **#{post}** published to **{'the global network' if scope=='global' else 'this server only'}**. "
+            "Use /feed to browse it.",ephemeral=True)
 
 class DeleteConfirm(Owned):
     def __init__(self,owner,feed,post_id):
@@ -117,11 +124,11 @@ class DeleteConfirm(Owned):
         self.stop()
 
 class Feed(Owned):
-    def __init__(self,bot,guild,owner,mode="home",tag=""):
+    def __init__(self,bot,guild,owner,mode="for_you",tag=""):
         super().__init__(owner)
         self.bot=bot
         self.guild=guild
-        self.mode=mode if mode in MODES else "home"
+        self.mode=mode if mode in MODES else "for_you"
         self.tag=tag
         self.ids=bot.store.page(guild,owner,self.mode,tag)
         self.index=0
@@ -133,6 +140,8 @@ class Feed(Owned):
         self.prev.disabled=self.index==0
         self.next.disabled=self.index>=len(self.ids)-1
         self.follow.disabled=not self.current or self.current["author"]==self.owner
+        self.mute_creator.disabled=not self.current or self.current["author"]==self.owner
+        self.less_like_this.disabled=not self.current
 
     async def draw(self,i):
         if self.busy:
@@ -158,7 +167,7 @@ class Feed(Owned):
                 self.message=await i.edit_original_response(
                     content=f"**{MODES[self.mode]}** is empty.\n"
                             "Use **/post** or **Share Text** to create your first story. "
-                            "Admins can opt into cross-server discovery with /settings.",
+                            "Use **/help** to learn how global sharing works.",
                     attachments=[],view=self)
                 return
             post=self.current
@@ -173,10 +182,11 @@ class Feed(Owned):
             self.like.label="Unlike" if store.reacted(post["id"],self.owner,"like") else "Like"
             self.save.label="Saved" if store.reacted(post["id"],self.owner,"save") else "Save"
             self.follow.label="Following" if store.following(self.owner,post["author"]) else "Follow"
+            self.mute_creator.label="Unmute creator" if store.is_muted(self.owner,post["author"]) else "Mute creator"
             self.update_buttons()
             self.message=await i.edit_original_response(
                 content=f"**{MODES[self.mode]}**  ·  Post **#{post['id']}**  ·  "
-                        f"{'Public' if post['public'] else 'This server'}  ·  <t:{post['created']}:R>\n"
+                        f"{'🌐 Global network' if post['public'] else '🔒 This server only'}  ·  <t:{post['created']}:R>\n"
                         "Use the buttons below to browse, react, or comment.",
                 attachments=[file],view=self
             )
@@ -263,3 +273,75 @@ class Feed(Owned):
     @ui.button(label="Share Text",emoji="✏️",row=3,style=discord.ButtonStyle.success)
     async def compose(self,i,button):
         await i.response.send_modal(TextPostModal(self.guild))
+
+    @ui.button(label="Not interested",emoji="🙈",row=3,style=discord.ButtonStyle.secondary)
+    async def less_like_this(self,i,button):
+        if not self.current:
+            return await i.response.send_message("No post selected.",ephemeral=True)
+        self.bot.store.skip(self.owner,self.current["id"],self.guild)
+        if self.current["id"] in self.ids:
+            self.ids.remove(self.current["id"])
+        self.index=min(self.index,max(len(self.ids)-1,0))
+        await self.draw(i)
+
+    @ui.button(label="Mute creator",emoji="🔕",row=3,style=discord.ButtonStyle.secondary)
+    async def mute_creator(self,i,button):
+        if not self.current or self.current["author"]==self.owner:
+            return await i.response.send_message("Choose another creator.",ephemeral=True)
+        self.bot.store.mute(self.owner,self.current["author"])
+        self.ids=self.bot.store.page(self.guild,self.owner,self.mode,self.tag)
+        self.index=0
+        await self.draw(i)
+
+    @ui.button(label="Topics",emoji="🔥",row=4,style=discord.ButtonStyle.primary)
+    async def topics(self,i,button):
+        rows=self.bot.store.topics(self.guild)
+        await i.response.send_message(
+            "**Trending topics across the network**\n"+
+            ("\n".join(f"#{row['tag']} · {row['posts']} posts" for row in rows)
+             if rows else "No topics yet. Add one with /post."),
+            ephemeral=True,allowed_mentions=discord.AllowedMentions.none()
+        )
+
+    @ui.button(label="Help",emoji="❔",row=4,style=discord.ButtonStyle.secondary)
+    async def help_button(self,i,button):
+        f=await render_png(art.help_card)
+        await i.response.send_message(file=f,ephemeral=True)
+
+class HelpPanel(Owned):
+    def __init__(self,bot,user,guild):
+        super().__init__(user,timeout=300)
+        self.bot=bot
+        self.guild=guild
+
+    @ui.button(label="For You",emoji="✨",style=discord.ButtonStyle.primary)
+    async def for_you(self,i,button):
+        await Feed(self.bot,self.guild,self.owner,"for_you").draw(i)
+
+    @ui.button(label="Trending",emoji="🔥",style=discord.ButtonStyle.secondary)
+    async def trending(self,i,button):
+        await Feed(self.bot,self.guild,self.owner,"trending").draw(i)
+
+    @ui.button(label="Posting tips",emoji="📷",style=discord.ButtonStyle.secondary)
+    async def tips(self,i,button):
+        await i.response.send_message(
+            "**Share a post** with /post caption:… photo:… topic:…\n"
+            "Posts appear in the worldwide network by default when the server permits. "
+            "Set **public:false** to share with this server only. "
+            "For text-only posts, use **Share Text** inside /feed and choose an audience.",
+            ephemeral=True
+        )
+
+    @ui.button(label="Privacy controls",emoji="🔒",style=discord.ButtonStyle.secondary)
+    async def privacy(self,i,button):
+        cfg=self.bot.store.settings(self.guild)
+        await i.response.send_message(
+            "**Visibility**\n"
+            "Global posts can be viewed from any server using SocialCanvas. "
+            "Server-only posts stay in their home server. "
+            "A manager can disable global sharing using /settings public:false.\n"
+            f"This server's current global sharing setting: **{'ON' if cfg['public'] else 'OFF'}**.\n"
+            "Older servers that previously opted out remain off until their managers enable them. "
+            "Use **Not interested**, **Mute creator**, and **Report** to control recommendations.",
+            ephemeral=True
+        )

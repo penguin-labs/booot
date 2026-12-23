@@ -1,59 +1,47 @@
-# SocialCanvas — Instagram-inspired visual feed for Discord
+# SocialCanvas — Discord's visual social feed
 
-A complete replacement for the previous advertisement bot. **Four slash commands**, a photo-first interface, persistent SQLite content, and rich buttons and modals. No separate web front end or API service is required.
+A photo-first, Instagram-like experience inside Discord. **Five commands**, a button-driven gallery, personal recommendations, trending stories, rich Pillow graphics, and persistent **SQLite** storage.
 
-## What you can do
+## Quick start
 
-**/feed** opens a private interactive feed with next/previous navigation, likes, bookmarks, follows, comments and reporting. Switch between **Home** (this server), **Explore** (this server plus explicitly public posts from other opted-in servers), **Following**, **Saved** and **My Posts**. Filter by topic. Refresh for new posts. Use **Share Text** in the feed for a text-only story.
+Open **/help** for an illustrated interactive guide with buttons to launch For You, Trending, posting tips and privacy controls.
 
-**/post** publishes a photo, caption, or both. Upload a PNG, JPEG, WebP or GIF (first frame) up to 8 MB. Images are resized, sanitized and re-encoded to JPEG before storing inside SQLite. Use the optional **public** switch to opt into cross-server Explore **only if the server manager also enables public posts**.
+- **/feed** — For You (recommended default), Trending, Explore All (latest globally eligible posts), My Server, Following, Saved, and My Posts. Search with the optional topic field. Browse with Previous/Next and refresh when new posts arrive.
+- **/post** — Publish a photo, a caption, or both. **Global sharing defaults to ON for new participating servers.** Set **public:false** to share in the home server only. Images up to 8 MB are re-encoded and stored in SQLite.
+- **/profile** — Illustrated author card showing posts, received likes, followers and a three-post preview.
+- **/settings** — Admin permissions: enable/disable posting, allow/restrict globally discoverable posts, review reports, hide or restore posts.
+- **/help** — Visual guide and shortcuts, plus explanation of global versus local audience.
 
-**/profile** displays a Pillow-generated profile banner, activity statistics and a three-picture grid.
+### Interactive feed controls
 
-**/settings** (Manage Server permission) lets administrators enable or pause posting, opt the server in or out of public discovery, review member reports, and hide or restore posts by ID.
+Like, bookmark, follow creators, comment in a modal, view comments, report a post, delete your own post, mute a creator, dismiss content with **Not interested**, explore topic counts, and switch between seven feed modes. Text stories can be created via **Share Text**: a modal explicitly asks whether the audience is **global** (default) or **server**.
 
-There are **six graphic styles** for text posts (neon orbits, editorial paper, underwater dots, sunset, brutalist and floral), plus a photo-first card layout. All posts are rendered into attractive cards in Discord, with thumbnail previews and interactive controls.
+### Recommendation algorithm
 
-## Start on Railway
+For You ranks up to 500 recent visible candidate posts based on freshness, logarithmically capped likes and comments, themes matching your **explicit** likes/saves, and followed authors. A small stable day-specific random term surfaces variety. It limits each author to two posts during the first 20 recommendations, reducing spam and domination. Trending uses the same private-safe visibility filtering, but only includes posts from the last seven days and weighs engagement and freshness.
 
-Use the **existing** service with the Dockerfile and the current four environment variable names. Only DISCORD_TOKEN is required:
+No demographic profiling or message-content scraping. Explicit **Not interested** skips and creator mutes shape your recommendations. **Explore All** keeps a straightforward newest-first view; My Server is local.
 
-- DISCORD_TOKEN — existing Discord bot token
-- DB_PATH — existing persistent SQLite path, defaults to /data/verification.db when a /data volume exists
-- DEV_GUILD_ID — optional guild ID for immediate command sync in a test server
-- LOG_LEVEL — optional log verbosity
+### Global sharing and privacy
 
-**Mount a persistent Railway volume at /data** (or the parent of your custom DB_PATH) and run just **one replica**. SQLite survives redeploys when the database file is on persistent storage. The database uses **s_ prefixed tables**, so old verification, advertising and utility tables remain intact; new bot commands no longer use them.
+**New servers** have global discovery enabled by default. New /post submissions and text stories are globally visible by default **with clear audience controls**. Discord users in other servers running the same bot can view these public posts even if they are not members of the origin server. Private posts are visible only inside their original server.
 
-Enable the **bot** and **applications.commands** scopes. Permissions: View Channel, Send Messages, Attach Files; users must have Use Application Commands. The bot needs no privileged **Message Content** or **Server Members** intents.
+**Existing servers with a saved public:false setting remain opted out after upgrade**, avoiding silently overriding an admin decision. A manager can enable cross-server sharing with **/settings public:true**. This does **not** make existing private posts global. **/settings public:false** turns off the server's public visibility and blocks new global posts; **/post public:false** makes an individual post local.
 
-Start with **/feed** or **/post**. By default, publishing is enabled in a server, but cross-server discovery is **off**. A manager may turn it on with **/settings public:true**.
+Unlike other Discord bots, posts are not broadcast into random channels or unsolicited DMs. Users open the feed voluntarily. Reports go to the original server's moderation queue.
 
-### Feed interactions
+## Railway and SQLite
 
-- Previous / Next — navigate up to 100 recent posts.
-- Like / Save / Follow — persisted and toggleable.
-- Comment — opens a Discord modal; Comments shows up to 12 latest comments.
-- Report — opens a reason modal; moderators review with /settings action:reports.
-- Delete — author or server moderator confirms deletion. Images, reactions, reports and comments are removed together.
-- Feed selector — Home, Explore, Following, Saved, My Posts.
-- Refresh — get newly submitted posts.
-- Share Text — submit a text-only post using a modal.
+The existing **DISCORD_TOKEN** works unchanged. **DB_PATH** is optional; without it, the bot uses **/data/verification.db** if /data exists, or **./social.sqlite3** otherwise. Other optional existing variables: DEV_GUILD_ID and LOG_LEVEL.
 
-### Privacy and moderation
+Use **one replica** and mount a Railway persistent volume at /data (or the directory containing DB_PATH). Otherwise database contents can be lost during redeployments. No external database service or API key is needed. All new schema tables are prefixed **s_** and do not delete previous bot tables.
 
-Everything is opt-in at the right level. Home posts stay in the originating Discord server, and images do **not** become global automatically. Public posts may be displayed in other servers that use the bot once the originating server enables public discovery. Reports are held for the original server's managers. Cross-server users cannot view a private source guild's posts, including through Saved or Following. No server joins, direct messages, member scraping, unsolicited advertising, or external image hosting.
+Run with Python 3.12, discord.py and Pillow. Use application commands/bot scopes. No Message Content or Server Members privileged intents required.
 
-SQLite stores user IDs, authors' display names, captions, comments, reactions, public setting and **JPEG bytes**. Text post rate limit: six posts per hour and 24 per day per user per server. Comments have a per-post 10-second cooldown. **All post data is retained until deletion**, so add a privacy/retention policy before public launch. Avoid storing secrets in posts. Back up the volume as appropriate.
-
-### Limitations
-
-Discord is not a full-screen Instagram client. The feed uses interactive Discord messages, buttons and modals; it does not support native infinite swipe gestures or video playback. Views expire after ten minutes; run /feed to reopen. No content recommendation ML, video storage or website is included.
-
-## Development
+Local tests:
 
     python -m pip install -r requirements.txt
     python -m unittest discover -s tests -v
     python main.py
 
-Python 3.12, discord.py and Pillow are used. CI compiles Python and runs automated offline tests. Live Discord and Railway behavior must be tested separately.
+Views last ten minutes; reopen /feed afterward. Uploaded images are constrained and re-encoded, but all media remains in SQLite until its post is deleted. Before opening to a large community, establish content and retention rules, backup procedures and moderation staffing. The recommendation algorithm is a transparent heuristic, not machine learning.

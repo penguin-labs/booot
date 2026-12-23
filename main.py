@@ -25,17 +25,17 @@ class SocialHub(commands.Cog):
     @app.command(description="Swipe through posts, likes, saves, follows and comments")
     @app.checks.cooldown(2,8)
     @app.choices(mode=[app.Choice(name=x.title(),value=x) for x in VALID_MODES])
-    async def feed(self,i:discord.Interaction,mode:str="home",topic:str=""):
+    async def feed(self,i:discord.Interaction,mode:str="for_you",topic:str=""):
         topic=topic.strip().lower().lstrip("#")
         if topic and not TOPIC.fullmatch(topic):
             return await i.response.send_message("Topic must be 1–24 letters, digits, _ or -.",ephemeral=True)
         await i.response.defer(ephemeral=True,thinking=True)
         await Feed(self.bot,i.guild_id,i.user.id,mode,topic).draw(i)
 
-    @app.command(description="Share a photo, text post, or both to this server's feed")
+    @app.command(description="Share a photo or story globally by default; set public:false to keep it in this server")
     @app.checks.cooldown(2,15)
     async def post(self,i:discord.Interaction,caption:str="",photo:discord.Attachment=None,
-                   topic:str="",public:bool=False):
+                   topic:str="",public:bool=True):
         text=" ".join(caption.strip().split())
         topic=topic.strip().lower().lstrip("#")
         if len(text)>700:
@@ -62,9 +62,20 @@ class SocialHub(commands.Cog):
             False,False,False,0,1
         )
         await i.followup.send(
-            f"**Published post #{post_id}** to {'public Explore' if public else 'this server'}! "
+            f"**Published post #{post_id}** to {'the global network 🌐' if public else 'this server only 🔒'}! "
             "Use /feed to browse, edit reactions or leave comments.",
             file=card,ephemeral=True
+        )
+
+    @app.command(description="Illustrated guide, privacy explanation and instant feed shortcuts")
+    async def help(self,i:discord.Interaction):
+        from views import HelpPanel
+        await i.response.defer(ephemeral=True,thinking=True)
+        panel=HelpPanel(self.bot,i.user.id,i.guild_id)
+        f=await render_png(art.help_card)
+        panel.message=await i.edit_original_response(
+            content="**Welcome to SocialCanvas.** Choose a shortcut below.",
+            attachments=[f],view=panel
         )
 
     @app.command(description="Your Instagram-style profile card with posts and activity")
@@ -81,7 +92,9 @@ class SocialHub(commands.Cog):
                            await avatar_bytes(self.bot,u.id))
         await i.followup.send(file=f,ephemeral=True)
 
-    @app.command(description="Manager settings, report queue and moderation")
+    @app.command(description="Manage posting, global discovery and reported posts")
+    @app.choices(action=[app.Choice(name=t.title(),value=t)
+                         for t in ("show","reports","hide","restore")])
     @app.checks.has_permissions(manage_guild=True)
     async def settings(self,i:discord.Interaction,action:str="show",post_id:int=0,
                        enabled:bool=None,public:bool=None):
@@ -96,7 +109,9 @@ class SocialHub(commands.Cog):
                 "**SocialCanvas settings**\n"
                 f"Posting: **{'enabled' if config['enabled'] else 'disabled'}**\n"
                 f"Public Explore: **{'enabled' if config['public'] else 'disabled'}**\n"
-                "Public discovery is opt-in per server and per post. "
+                "New servers start with cross-server discovery on, and posts are global by default. "
+                "Existing servers that previously disabled discovery stay opted out until changed. "
+                "Members can use /post public:false to post locally. "
                 "Image content is stored in SQLite.\n"
                 "To review reports: /settings action:reports. To hide a post: /settings action:hide post_id:123",
                 ephemeral=True

@@ -4,7 +4,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-VALID_MODES = frozenset(("home", "explore", "following", "saved", "mine"))
+VALID_MODES = ("for_you", "trending", "explore", "home", "following", "saved", "mine")
 MAX_IMAGE_BYTES = 2_000_000
 
 def db_path():
@@ -25,14 +25,14 @@ class Store:
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS s_settings(
             guild INTEGER PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1,
-            public INTEGER NOT NULL DEFAULT 0
+            public INTEGER NOT NULL DEFAULT 1
         );
         CREATE TABLE IF NOT EXISTS s_posts(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             guild INTEGER NOT NULL, author INTEGER NOT NULL,
             author_name TEXT NOT NULL, caption TEXT NOT NULL,
             tag TEXT NOT NULL, photo BLOB, 
-            public INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0,
+            public INTEGER NOT NULL DEFAULT 1, hidden INTEGER NOT NULL DEFAULT 0,
             created INTEGER NOT NULL,
             FOREIGN KEY(guild) REFERENCES s_settings(guild) ON DELETE CASCADE
         );
@@ -60,6 +60,14 @@ class Store:
             body TEXT NOT NULL, stamp INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS s_comment_post ON s_comments(post,id);
+        CREATE TABLE IF NOT EXISTS s_skips(
+            viewer INTEGER NOT NULL, post INTEGER NOT NULL REFERENCES s_posts(id) ON DELETE CASCADE,
+            created INTEGER NOT NULL, PRIMARY KEY(viewer,post)
+        );
+        CREATE TABLE IF NOT EXISTS s_mutes(
+            viewer INTEGER NOT NULL, author INTEGER NOT NULL,
+            created INTEGER NOT NULL, PRIMARY KEY(viewer,author)
+        );
         CREATE TABLE IF NOT EXISTS s_reports(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             post INTEGER NOT NULL REFERENCES s_posts(id) ON DELETE CASCADE,
@@ -93,7 +101,7 @@ class Store:
             self.sql("UPDATE s_settings SET public=? WHERE guild=?", int(public),guild)
         return self.settings(guild)
 
-    def publish(self, guild, author, name, caption, tag="", photo=None, public=False, now=None):
+    def publish(self, guild, author, name, caption, tag="", photo=None, public=True, now=None):
         now = int(time.time()) if now is None else now
         s = self.settings(guild)
         if not s["enabled"]:
@@ -134,6 +142,8 @@ class Store:
         s=self.settings(guild)
         if not s["enabled"]:
             return []
+        if mode in ("for_you","trending"):
+            return self.recommended(guild,viewer,mode,tag,limit)
         where=["p.hidden=0", "gs.enabled=1"]
         args=[]
         visible="(p.guild=? OR (p.public=1 AND gs.public=1))"
@@ -159,6 +169,57 @@ class Store:
             "SELECT p.id FROM s_posts p JOIN s_settings gs ON gs.guild=p.guild WHERE "+
             " AND ".join(where)+" ORDER BY p.id DESC LIMIT ?",
             *args,min(100,max(1,limit)))]
+
+    def recommended(self,guild,viewer,mode,tag="",limit=100):
+        from recommend import rank
+        args=[guild]
+        clause=""
+        if tag:
+            clause=" AND p.tag=?"
+            args.append(tag)
+        rows=self.rows("""SELECT p.id,p.guild,p.author,p.created,p.tag,
+            (SELECT COUNT(*) FROM s_likes WHERE post=p.id) AS likes,
+            (SELECT COUNT(*) FROM s_comments WHERE post=p.id) AS comments
+            FROM s_posts p JOIN s_settings gs ON gs.guild=p.guild
+            WHERE p.hidden=0 AND gs.enabled=1
+            AND (p.guild=? OR (p.public=1 AND gs.public=1))""" + clause +
+            " ORDER BY p.id DESC LIMIT 500",*args)
+        liked=[r["tag"] for r in self.rows("""SELECT p.tag FROM s_likes l
+            JOIN s_posts p ON p.id=l.post
+            WHERE l.user=? AND p.hidden=0 AND p.tag!='' ORDER BY l.stamp DESC LIMIT 70""",viewer)]
+        saved=[r["tag"] for r in self.rows("""SELECT p.tag FROM s_bookmarks b
+            JOIN s_posts p ON p.id=b.post
+            WHERE b.user=? AND p.hidden=0 AND p.tag!='' ORDER BY b.stamp DESC LIMIT 70""",viewer)]
+        follows=[r["followee"] for r in self.rows("SELECT followee FROM s_follows WHERE follower=?",viewer)]
+        skips=[r["post"] for r in self.rows("SELECT post FROM s_skips WHERE viewer=? ORDER BY created DESC LIMIT 1000",viewer)]
+        mutes=[r["author"] for r in self.rows("SELECT author FROM s_mutes WHERE viewer=?",viewer)]
+        return rank(rows,viewer,liked,saved,follows,skips,mutes,mode=mode,limit=limit)
+
+    def skip(self,viewer,post_id,guild):
+        if not self.eligible(post_id,guild):
+            raise ValueError("Post unavailable.")
+        self.sql("INSERT OR IGNORE INTO s_skips VALUES(?,?,?)",viewer,post_id,int(time.time()))
+
+    def mute(self,viewer,author):
+        if viewer==author:
+            raise ValueError("Cannot mute your own posts.")
+        old=self.one("SELECT 1 AS yes FROM s_mutes WHERE viewer=? AND author=?",viewer,author)
+        if old:
+            self.sql("DELETE FROM s_mutes WHERE viewer=? AND author=?",viewer,author)
+            return False
+        self.sql("INSERT OR IGNORE INTO s_mutes VALUES(?,?,?)",viewer,author,int(time.time()))
+        return True
+
+    def is_muted(self,viewer,author):
+        return bool(self.one("SELECT 1 AS yes FROM s_mutes WHERE viewer=? AND author=?",viewer,author))
+
+    def topics(self,guild,limit=10):
+        return self.rows("""SELECT p.tag, COUNT(*) AS posts,
+            COUNT(DISTINCT p.author) AS authors
+            FROM s_posts p JOIN s_settings gs ON gs.guild=p.guild
+            WHERE p.hidden=0 AND gs.enabled=1 AND p.tag!=''
+             AND (p.guild=? OR (p.public=1 AND gs.public=1))
+            GROUP BY p.tag ORDER BY posts DESC,authors DESC,p.tag LIMIT ?""",guild,limit)
 
     def react(self, post_id, viewer, guild, kind):
         if not self.eligible(post_id,guild):

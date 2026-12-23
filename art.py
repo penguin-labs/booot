@@ -216,3 +216,29 @@ def to_png(im):
     im.save(buf,format="PNG",optimize=True)
     buf.seek(0)
     return buf
+
+def help_card():
+    """Friendly Pillow quick-start guide with clear public audience labels."""
+    img=Image.new("RGB",(960,1000),"#121b32")
+    d=ImageDraw.Draw(img)
+    for y in range(1000):
+        tint=y/1000
+        d.line((0,y,959,y),fill=(int(18+18*tint),int(27+13*tint),int(50+38*tint)))
+    for r in range(60,370,24):
+        d.arc((630-r,110-r,630+r,110+r),10,210,fill=("#ff758c" if r%2 else "#82fff5"),width=4)
+    d.rounded_rectangle((28,34,931,963),radius=43,outline="#a7b3e9",width=3)
+    para(d,"SOCIALCANVAS",(64,62,780,100),62,"#f3eeff",1)
+    para(d,"Your Discord social feed",(68,149,795,62),32,"#adfff4",1,False)
+    blocks=[
+        (247,"01 · BROWSE","/feed · For You, Trending, Explore, Following, Saved", "#292f59"),
+        (381,"02 · CREATE","/post · Photo or text, with optional topic", "#3c2d59"),
+        (515,"03 · INTERACT","Like, comment, bookmark, follow, mute or skip", "#234956"),
+        (649,"04 · IDENTITY","/profile · Your posts and follower stats", "#3a3352"),
+    ]
+    for y,title,desc,fill in blocks:
+        d.rounded_rectangle((60,y,901,y+113),radius=24,fill=fill)
+        para(d,title,(84,y+12,740,42),31,"#ffffff",1)
+        para(d,desc,(85,y+61,770,43),21,"#dedaf5",1,False)
+    d.rounded_rectangle((62,813,900,927),radius=22,fill="#fff0d8")
+    para(d,"🌐 Global by default · /post public:false for server-only",(83,830,792,70),23,"#29213f",2,False)
+    return img
