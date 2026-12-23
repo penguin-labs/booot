@@ -22,7 +22,9 @@ def font(sz,bold=True):
 def para(d,text,rect,max_size,color,lines=3,bold=True):
     x,y,width,height=rect
     text=" ".join(str(text).split())[:850]
-    for s in range(max_size,17,-2):
+    # Always test at least one font size, including tiny badges and empty strings.
+    rows=[""]
+    for s in range(max(16,int(max_size)),13,-2):
         f=font(s,bold)
         words=text.split()
         rows=[""]
