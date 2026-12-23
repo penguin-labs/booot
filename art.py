@@ -131,8 +131,39 @@ def post_card(post,photo=None,avatar_bytes=None,liked=False,saved=False,followin
         bg=image_backdrop(post["id"]%6,post["id"])
         im.paste(bg.resize((880,760)),(40,164))
         d=ImageDraw.Draw(im)
-        d.rounded_rectangle((84,262,874,830),radius=42,fill="#fffefa",outline=shade,width=9)
-        para(d,post["caption"],(135,340,680,450),76,NAVY,7)
+        variant=post["id"]%6
+        styles=[
+            ("#241e3f","#fff5fa",36),
+            ("#fff9ed","#38302b",12),
+            ("#103c54","#e7fcff",82),
+            ("#fff0d6","#4f2856",22),
+            ("#1c1c28","#fff16b",5),
+            ("#fff4f5","#583e72",94),
+        ]
+        back,front,radius=styles[variant]
+        if variant==1:
+            d.polygon([(78,298),(836,248),(870,806),(118,827)],fill="#f5ac8b")
+            d.rounded_rectangle((108,281,851,803),radius=radius,fill=back,outline="#564437",width=5)
+        elif variant==4:
+            d.rectangle((81,292,871,828),fill="#f4f255")
+            d.rectangle((110,268,861,794),fill=back)
+            d.polygon([(735,268),(861,268),(861,394)],fill="#ed6f91")
+        elif variant==2:
+            d.ellipse((105,228,846,856),fill="#22a1b6")
+            d.rounded_rectangle((125,271,844,799),radius=radius,fill=back,outline="#dbfafd",width=5)
+            for yy in range(305,790,65):
+                d.ellipse((92,yy,110,yy+18),fill="#9aeff5")
+        elif variant==3:
+            d.rounded_rectangle((90,249,864,827),radius=radius,fill=back,outline="#d65c65",width=7)
+            d.ellipse((720,281,826,387),fill="#f5bc53")
+        elif variant==5:
+            d.rounded_rectangle((100,249,854,821),radius=radius,fill=back,outline="#b96ab0",width=7)
+            for yy in (315,406,496,593,698):
+                d.ellipse((112,yy,137,yy+25),fill="#e5a3c5")
+        else:
+            d.rounded_rectangle((91,266,857,816),radius=radius,fill=back,outline="#fb62c7",width=6)
+            d.arc((590,279,843,528),30,280,fill="#67f9e1",width=16)
+        para(d,post["caption"],(160,359,655,370),68,front,6)
     d=ImageDraw.Draw(im)
     d.rounded_rectangle((40,936,920,1190),radius=28,fill="#f4f5fa")
     # Little vector heart at top of actions strip
