@@ -2,8 +2,10 @@
 .env.*
 !.env.example
 *.db
-*.sqlite*
+*.sqlite
+*.sqlite3
+*.db-*
+*.sqlite3-*
 __pycache__/
-.pytest_cache/
 .venv/
-.idea/
+.pytest_cache/

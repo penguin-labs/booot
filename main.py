@@ -1,70 +1,170 @@
-"""Booot Orbit: opt-in community advertising without unsolicited broadcasts."""
+"""SocialCanvas — Instagram-inspired visual feed inside Discord, powered by SQLite."""
 import logging
 import os
+import re
 
 import discord
-from discord import app_commands
+from discord import app_commands as app
 from discord.ext import commands
 from dotenv import load_dotenv
 
-from campaign import Campaign
-from explore import Explore,Safety
-from feed import Feed
-from partner import Partner
-from settings import db_path
-from storage import Store
+from storage import Store,db_path,VALID_MODES
+from media import from_attachment
+from views import Feed,avatar_bytes,render_png
+import art
 
 load_dotenv()
-log=logging.getLogger("orbit")
+log=logging.getLogger("socialcanvas")
+TOPIC=re.compile(r"^[a-z0-9_-]{1,24}$")
 
-class Orbit(commands.Bot):
+@app.guild_only()
+class SocialHub(commands.Cog):
+    def __init__(self,bot):
+        self.bot=bot
+
+    @app.command(description="Swipe through posts, likes, saves, follows and comments")
+    @app.checks.cooldown(2,8)
+    @app.choices(mode=[app.Choice(name=x.title(),value=x) for x in VALID_MODES])
+    async def feed(self,i:discord.Interaction,mode:str="home",topic:str=""):
+        topic=topic.strip().lower().lstrip("#")
+        if topic and not TOPIC.fullmatch(topic):
+            return await i.response.send_message("Topic must be 1–24 letters, digits, _ or -.",ephemeral=True)
+        await i.response.defer(ephemeral=True,thinking=True)
+        await Feed(self.bot,i.guild_id,i.user.id,mode,topic).draw(i)
+
+    @app.command(description="Share a photo, text post, or both to this server's feed")
+    @app.checks.cooldown(2,15)
+    async def post(self,i:discord.Interaction,caption:str="",photo:discord.Attachment=None,
+                   topic:str="",public:bool=False):
+        text=" ".join(caption.strip().split())
+        topic=topic.strip().lower().lstrip("#")
+        if len(text)>700:
+            return await i.response.send_message("Captions can be up to 700 characters.",ephemeral=True)
+        if topic and not TOPIC.fullmatch(topic):
+            return await i.response.send_message("Use a short topic with letters, digits, _ or -.",ephemeral=True)
+        if not text and not photo:
+            return await i.response.send_message(
+                "Add a photo or caption. For a text-only story, tap **Share Text** in /feed.",
+                ephemeral=True
+            )
+        await i.response.defer(ephemeral=True,thinking=True)
+        try:
+            pixels=await from_attachment(photo)
+            post_id=self.bot.store.publish(i.guild_id,i.user.id,i.user.display_name,
+                                           text,topic,pixels,public)
+        except ValueError as e:
+            return await i.followup.send(str(e),ephemeral=True)
+        record=self.bot.store.eligible(post_id,i.guild_id)
+        if not record:
+            return await i.followup.send("Post saved but unavailable. Ask a moderator to check feed settings.",ephemeral=True)
+        card=await render_png(
+            art.post_card,record,pixels,await avatar_bytes(self.bot,i.user.id),
+            False,False,False,0,1
+        )
+        await i.followup.send(
+            f"**Published post #{post_id}** to {'public Explore' if public else 'this server'}! "
+            "Use /feed to browse, edit reactions or leave comments.",
+            file=card,ephemeral=True
+        )
+
+    @app.command(description="Your Instagram-style profile card with posts and activity")
+    @app.checks.cooldown(2,8)
+    async def profile(self,i:discord.Interaction,member:discord.Member=None):
+        u=member or i.user
+        s=self.bot.store
+        stats=s.profile(i.guild_id,u.id)
+        photos=s.rows("""SELECT id,caption,photo FROM s_posts
+             WHERE guild=? AND author=? AND hidden=0 ORDER BY id DESC LIMIT 3""",
+             i.guild_id,u.id)
+        await i.response.defer(ephemeral=True,thinking=True)
+        f=await render_png(art.profile_card,u.display_name,stats,photos,
+                           await avatar_bytes(self.bot,u.id))
+        await i.followup.send(file=f,ephemeral=True)
+
+    @app.command(description="Manager settings, report queue and moderation")
+    @app.checks.has_permissions(manage_guild=True)
+    async def settings(self,i:discord.Interaction,action:str="show",post_id:int=0,
+                       enabled:bool=None,public:bool=None):
+        store=self.bot.store
+        if action not in ("show","reports","hide","restore"):
+            return await i.response.send_message(
+                "Valid actions: show, reports, hide, restore.",ephemeral=True
+            )
+        if action=="show":
+            config=store.configure(i.guild_id,enabled,public)
+            return await i.response.send_message(
+                "**SocialCanvas settings**\n"
+                f"Posting: **{'enabled' if config['enabled'] else 'disabled'}**\n"
+                f"Public Explore: **{'enabled' if config['public'] else 'disabled'}**\n"
+                "Public discovery is opt-in per server and per post. "
+                "Image content is stored in SQLite.\n"
+                "To review reports: /settings action:reports. To hide a post: /settings action:hide post_id:123",
+                ephemeral=True
+            )
+        if action=="reports":
+            rows=store.reports(i.guild_id)
+            msg="\n".join(f"**Report #{x['id']}** · post #{x['post']} · "
+                          f"user {x['reporter']}\n{discord.utils.escape_markdown(x['reason'])[:220]}"
+                          for x in rows)
+            return await i.response.send_message(
+                msg[:1900] or "No reports for this server.",ephemeral=True,
+                allowed_mentions=discord.AllowedMentions.none()
+            )
+        if post_id<=0:
+            return await i.response.send_message("Enter a valid post ID.",ephemeral=True)
+        changed=store.hide(post_id,i.guild_id,action=="hide")
+        await i.response.send_message(
+            "Post moderation updated." if changed else "Post not found in this server.",
+            ephemeral=True
+        )
+
+class SocialBot(commands.Bot):
     def __init__(self,path=None):
         intents=discord.Intents.none()
         intents.guilds=True
         super().__init__(
             command_prefix=commands.when_mentioned,
-            intents=intents,
-            help_command=None,
+            help_command=None,intents=intents,
             allowed_mentions=discord.AllowedMentions.none(),
-            activity=discord.Activity(type=discord.ActivityType.watching,name="/guide • Orbit discovery"),
+            activity=discord.Activity(type=discord.ActivityType.watching,
+                                      name="/feed • Share your moments")
         )
         self.path=path
         self.store=None
-        self.tree.on_error=self.command_error
+        self.tree.on_error=self.on_app_error
 
     async def setup_hook(self):
         self.store=Store(self.path or db_path())
-        await self.add_cog(Campaign(self))
-        await self.add_cog(Explore(self))
-        await self.add_cog(Safety(self))
-        await self.add_cog(Feed(self))
-        await self.add_cog(Partner(self))
-        guild_id=int(os.getenv("DEV_GUILD_ID") or 0)
-        if guild_id:
-            guild=discord.Object(id=guild_id)
+        await self.add_cog(SocialHub(self))
+        gid=int(os.getenv("DEV_GUILD_ID") or 0)
+        if gid:
+            guild=discord.Object(id=gid)
             self.tree.copy_global_to(guild=guild)
-            found=await self.tree.sync(guild=guild)
+            synced=await self.tree.sync(guild=guild)
         else:
-            found=await self.tree.sync()
-        log.info("Synced %s Orbit commands",len(found))
-
-    async def command_error(self,i,error):
-        if isinstance(error,app_commands.CommandOnCooldown):
-            message=f"Try again in {error.retry_after:.1f}s."
-        elif isinstance(error,app_commands.MissingPermissions):
-            message="Server Manage permissions required for this action."
-        elif isinstance(getattr(error,"original",None),discord.Forbidden):
-            message="Discord denied the action; check bot and channel permissions."
-        else:
-            log.error("Command failed",exc_info=error)
-            message="Could not complete that action. Check the bot logs."
-        try:
-            if i.response.is_done():await i.followup.send(message,ephemeral=True)
-            else:await i.response.send_message(message,ephemeral=True)
-        except discord.HTTPException:pass
+            synced=await self.tree.sync()
+        log.info("Synced %s social commands",len(synced))
 
     async def on_ready(self):
-        log.info("Orbit online as %s in %s servers",self.user,len(self.guilds))
+        log.info("SocialCanvas is online as %s",self.user)
+
+    async def on_app_error(self,i,error):
+        if isinstance(error,app.CommandOnCooldown):
+            text=f"Try again in {error.retry_after:.1f} seconds."
+        elif isinstance(error,app.MissingPermissions):
+            text="You need Manage Server to change social settings."
+        elif isinstance(getattr(error,"original",None),discord.Forbidden):
+            text="Missing permissions to perform that action."
+        else:
+            log.exception("Slash command failed: %s",error)
+            text="Something went wrong. Please try again or ask an admin to check the logs."
+        try:
+            if i.response.is_done():
+                await i.followup.send(text,ephemeral=True)
+            else:
+                await i.response.send_message(text,ephemeral=True)
+        except discord.HTTPException:
+            pass
 
     async def close(self):
         await super().close()
@@ -75,6 +175,6 @@ class Orbit(commands.Bot):
 if __name__=="__main__":
     token=os.getenv("DISCORD_TOKEN","").strip()
     if not token:
-        raise SystemExit("DISCORD_TOKEN missing. Keep the old Railway variable.")
+        raise SystemExit("DISCORD_TOKEN is missing. Keep your current Railway variable.")
     logging.basicConfig(level=os.getenv("LOG_LEVEL","INFO").upper())
-    Orbit().run(token,log_handler=None)
+    SocialBot().run(token,log_handler=None)

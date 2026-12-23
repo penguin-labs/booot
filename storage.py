@@ -1,152 +1,241 @@
-"""SQLite store: server-scoped opt-in advertising without message surveillance."""
+"""Guild-aware social feed and image media, persisted in one SQLite database."""
+import os
 import sqlite3
 import time
 from pathlib import Path
 
+VALID_MODES = frozenset(("home", "explore", "following", "saved", "mine"))
+MAX_IMAGE_BYTES = 2_000_000
+
+def db_path():
+    value = os.getenv("DB_PATH")
+    if value:
+        return value
+    return "/data/verification.db" if Path("/data").is_dir() else "./social.sqlite3"
+
 class Store:
-    def __init__(self, path=":memory:"):
-        if str(path) != ":memory:":
+    def __init__(self, path):
+        if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path, timeout=5, isolation_level=None)
+        self.db = sqlite3.connect(path, timeout=10, isolation_level=None)
         self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA busy_timeout=10000")
+        self.db.execute("PRAGMA foreign_keys=ON")
         self.db.execute("PRAGMA journal_mode=WAL")
-        self.db.execute("PRAGMA busy_timeout=5000")
         self.db.executescript("""
-        CREATE TABLE IF NOT EXISTS orbit_ads(
-          gid INTEGER PRIMARY KEY, name TEXT NOT NULL, summary TEXT NOT NULL,
-          category TEXT NOT NULL, tags TEXT NOT NULL, invite TEXT NOT NULL,
-          theme TEXT NOT NULL, live INTEGER NOT NULL DEFAULT 1,
-          created INTEGER NOT NULL, boosted INTEGER NOT NULL DEFAULT 0,
-          shown INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL DEFAULT 0
+        CREATE TABLE IF NOT EXISTS s_settings(
+            guild INTEGER PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1,
+            public INTEGER NOT NULL DEFAULT 0
         );
-        CREATE TABLE IF NOT EXISTS orbit_feeds(
-          gid INTEGER PRIMARY KEY, channel INTEGER NOT NULL, category TEXT NOT NULL,
-          interval_h INTEGER NOT NULL, last_sent INTEGER NOT NULL,
-          enabled INTEGER NOT NULL DEFAULT 1
+        CREATE TABLE IF NOT EXISTS s_posts(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild INTEGER NOT NULL, author INTEGER NOT NULL,
+            author_name TEXT NOT NULL, caption TEXT NOT NULL,
+            tag TEXT NOT NULL, photo BLOB, 
+            public INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0,
+            created INTEGER NOT NULL,
+            FOREIGN KEY(guild) REFERENCES s_settings(guild) ON DELETE CASCADE
         );
-        CREATE TABLE IF NOT EXISTS orbit_partners(
-          src INTEGER NOT NULL, dst INTEGER NOT NULL,
-          status TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL,
-          last_shared INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(src,dst)
+        CREATE INDEX IF NOT EXISTS s_post_chronology ON s_posts(guild, hidden, id DESC);
+        CREATE INDEX IF NOT EXISTS s_post_author ON s_posts(author, id DESC);
+        CREATE INDEX IF NOT EXISTS s_post_visibility ON s_posts(public, hidden, id DESC);
+        CREATE TABLE IF NOT EXISTS s_likes(
+            post INTEGER NOT NULL REFERENCES s_posts(id) ON DELETE CASCADE,
+            user INTEGER NOT NULL, stamp INTEGER NOT NULL,
+            PRIMARY KEY(post,user)
         );
-        CREATE TABLE IF NOT EXISTS orbit_blocks(
-          owner INTEGER NOT NULL, target INTEGER NOT NULL, PRIMARY KEY(owner,target)
+        CREATE TABLE IF NOT EXISTS s_bookmarks(
+            post INTEGER NOT NULL REFERENCES s_posts(id) ON DELETE CASCADE,
+            user INTEGER NOT NULL, stamp INTEGER NOT NULL,
+            PRIMARY KEY(post,user)
         );
-        CREATE TABLE IF NOT EXISTS orbit_reports(
-          id INTEGER PRIMARY KEY AUTOINCREMENT, source INTEGER NOT NULL,
-          target INTEGER NOT NULL, actor INTEGER NOT NULL, reason TEXT NOT NULL,
-          created INTEGER NOT NULL, UNIQUE(source,target,actor)
+        CREATE TABLE IF NOT EXISTS s_follows(
+            follower INTEGER NOT NULL, followee INTEGER NOT NULL, stamp INTEGER NOT NULL,
+            PRIMARY KEY(follower,followee), CHECK(follower!=followee)
         );
-        CREATE INDEX IF NOT EXISTS orbit_active ON orbit_ads(live,category,shown);
-        CREATE INDEX IF NOT EXISTS orbit_partner_inbox ON orbit_partners(dst,status);
+        CREATE TABLE IF NOT EXISTS s_comments(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            post INTEGER NOT NULL REFERENCES s_posts(id) ON DELETE CASCADE,
+            user INTEGER NOT NULL, username TEXT NOT NULL,
+            body TEXT NOT NULL, stamp INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS s_comment_post ON s_comments(post,id);
+        CREATE TABLE IF NOT EXISTS s_reports(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            post INTEGER NOT NULL REFERENCES s_posts(id) ON DELETE CASCADE,
+            reporter INTEGER NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL,
+            UNIQUE(post,reporter)
+        );
         """)
-    def execute(self, query, *args):
+
+    def sql(self, query, *args):
         return self.db.execute(query, args)
+
     def one(self, query, *args):
-        row = self.execute(query, *args).fetchone()
+        row = self.sql(query, *args).fetchone()
         return dict(row) if row else None
+
     def rows(self, query, *args):
-        return [dict(r) for r in self.execute(query, *args).fetchall()]
-    def get(self, gid):
-        return self.one("SELECT * FROM orbit_ads WHERE gid=?", gid)
-    def upsert(self, gid, name, summary, category, tags, invite, theme):
-        now = int(time.time())
-        self.execute("""INSERT INTO orbit_ads(
-            gid,name,summary,category,tags,invite,theme,live,created)
-            VALUES(?,?,?,?,?,?,?,1,?)
-            ON CONFLICT(gid) DO UPDATE SET
-              name=excluded.name,summary=excluded.summary,category=excluded.category,
-              tags=excluded.tags,invite=excluded.invite,theme=excluded.theme,
-              live=1""",
-            gid,name,summary,category,tags,invite,theme,now)
-    def update(self, gid, fields):
-        allowed = {"name","summary","category","tags","invite","theme","live"}
-        if not fields or set(fields)-allowed:
-            raise ValueError("Invalid campaign edit")
-        columns = ", ".join(f"{k}=?" for k in fields)
-        return self.execute(
-            f"UPDATE orbit_ads SET {columns} WHERE gid=?",
-            *fields.values(), gid
-        ).rowcount
-    def boost(self, gid, now=None):
+        return [dict(r) for r in self.sql(query, *args).fetchall()]
+
+    def ensure_guild(self, guild):
+        self.sql("INSERT OR IGNORE INTO s_settings(guild) VALUES(?)", guild)
+    
+    def settings(self, guild):
+        self.ensure_guild(guild)
+        return self.one("SELECT * FROM s_settings WHERE guild=?", guild)
+
+    def configure(self, guild, enabled=None, public=None):
+        self.ensure_guild(guild)
+        if enabled is not None:
+            self.sql("UPDATE s_settings SET enabled=? WHERE guild=?", int(enabled),guild)
+        if public is not None:
+            self.sql("UPDATE s_settings SET public=? WHERE guild=?", int(public),guild)
+        return self.settings(guild)
+
+    def publish(self, guild, author, name, caption, tag="", photo=None, public=False, now=None):
         now = int(time.time()) if now is None else now
-        row = self.get(gid)
-        if not row or not row["live"]:
-            return None
-        if now-row["boosted"]<6*3600:
-            return row["boosted"]+6*3600
-        self.execute("UPDATE orbit_ads SET boosted=? WHERE gid=?", now,gid)
-        return 0
-    def block(self, owner, target, yes=True):
-        if yes:
-            self.execute("INSERT OR IGNORE INTO orbit_blocks VALUES(?,?)",owner,target)
+        s = self.settings(guild)
+        if not s["enabled"]:
+            raise ValueError("This server's social feed is disabled.")
+        if public and not s["public"]:
+            raise ValueError("Public discovery has not been enabled by a server manager.")
+        if not caption.strip() and not photo:
+            raise ValueError("Add an image or some text.")
+        if photo is not None and len(photo)>MAX_IMAGE_BYTES:
+            raise ValueError("Image exceeds the processed media limit.")
+        if self.one("SELECT COUNT(*) AS n FROM s_posts WHERE guild=? AND author=? AND created>?",
+                    guild,author,now-3600)["n"]>=6:
+            raise ValueError("Post limit: 6 posts per hour.")
+        if self.one("SELECT COUNT(*) AS n FROM s_posts WHERE guild=? AND author=? AND created>?",
+                    guild,author,now-86400)["n"]>=24:
+            raise ValueError("Post limit: 24 posts per day.")
+        return self.sql("""INSERT INTO s_posts(
+            guild,author,author_name,caption,tag,photo,public,created)
+            VALUES(?,?,?,?,?,?,?,?)""",guild,author,name[:70],caption[:700],tag[:24],
+            photo,int(public),now).lastrowid
+
+    def eligible(self, post_id, guild):
+        return self.one("""SELECT p.id, p.guild, p.author, p.author_name, p.caption, 
+           p.tag, p.public, p.hidden, p.created,
+           (p.photo IS NOT NULL) AS has_photo,
+           (SELECT COUNT(*) FROM s_likes WHERE post=p.id) AS likes,
+           (SELECT COUNT(*) FROM s_comments WHERE post=p.id) AS comments
+           FROM s_posts p JOIN s_settings s ON s.guild=p.guild
+           WHERE p.id=? AND p.hidden=0 AND s.enabled=1
+             AND (p.guild=? OR (p.public=1 AND s.public=1))""",post_id,guild)
+
+    def photo(self, post_id):
+        return self.one("SELECT photo FROM s_posts WHERE id=?",post_id)
+
+    def page(self, guild, viewer, mode="home", tag="", limit=100):
+        if mode not in VALID_MODES:
+            raise ValueError("Unknown feed")
+        s=self.settings(guild)
+        if not s["enabled"]:
+            return []
+        where=["p.hidden=0", "gs.enabled=1"]
+        args=[]
+        visible="(p.guild=? OR (p.public=1 AND gs.public=1))"
+        if mode=="home":
+            where.append("p.guild=?")
+            args.append(guild)
+        elif mode=="explore":
+            where.append(visible)
+            args.append(guild)
+        elif mode=="following":
+            where.extend([visible,"EXISTS (SELECT 1 FROM s_follows f WHERE f.follower=? AND f.followee=p.author)"])
+            args.extend([guild,viewer])
+        elif mode=="saved":
+            where.extend([visible,"EXISTS (SELECT 1 FROM s_bookmarks b WHERE b.user=? AND b.post=p.id)"])
+            args.extend([guild,viewer])
         else:
-            self.execute("DELETE FROM orbit_blocks WHERE owner=? AND target=?",owner,target)
-    def select(self, requester, category=None, tag=None, limit=12):
-        query = """SELECT * FROM orbit_ads a WHERE a.live=1 AND a.gid != ?
-          AND NOT EXISTS(SELECT 1 FROM orbit_blocks b
-             WHERE (b.owner=? AND b.target=a.gid) OR
-                   (b.owner=a.gid AND b.target=?))"""
-        args = [requester,requester,requester]
-        if category and category!="all":
-            query += " AND a.category=?"
-            args.append(category)
+            where.extend([visible,"p.author=?"])
+            args.extend([guild,viewer])
         if tag:
-            query += " AND (','||a.tags||',') LIKE ?"
-            args.append("%,"+tag.lower()+",%")
-        # Exposures first, boosted recency only as a tie breaker. Bumps never spam.
-        query += " ORDER BY a.shown ASC, a.boosted DESC, a.gid ASC LIMIT ?"
-        args.append(min(max(limit,1),50))
-        return self.rows(query,*args)
-    def mark_shown(self, gid):
-        self.execute("UPDATE orbit_ads SET shown=shown+1 WHERE gid=?",gid)
-    def mark_opened(self, gid):
-        self.execute("UPDATE orbit_ads SET opened=opened+1 WHERE gid=?",gid)
-    def feed_set(self,gid,channel,category,interval_h,now=None):
-        now=int(time.time()) if now is None else now
-        self.execute("""INSERT INTO orbit_feeds VALUES(?,?,?,?,?,1)
-            ON CONFLICT(gid) DO UPDATE SET
-             channel=excluded.channel,category=excluded.category,
-             interval_h=excluded.interval_h,last_sent=excluded.last_sent,enabled=1""",
-            gid,channel,category,interval_h,now)
-    def feed(self,gid):
-        return self.one("SELECT * FROM orbit_feeds WHERE gid=? AND enabled=1",gid)
-    def due(self, now=None):
-        now=int(time.time()) if now is None else now
-        return self.rows("""SELECT * FROM orbit_feeds WHERE enabled=1
-            AND last_sent+interval_h*3600<=? ORDER BY last_sent LIMIT 15""",now)
-    def claim(self,gid,now=None):
-        now=int(time.time()) if now is None else now
-        return self.execute("""UPDATE orbit_feeds SET last_sent=? WHERE gid=?
-          AND enabled=1 AND last_sent+interval_h*3600<=?""",
-          now,gid,now).rowcount==1
-    def propose(self,src,dst,now=None):
-        now=int(time.time()) if now is None else now
-        prior=self.one("SELECT * FROM orbit_partners WHERE src=? AND dst=?",src,dst)
-        if prior and (prior["status"] in ("pending","accepted") or now-prior["updated"]<7*86400):
+            where.append("p.tag=?")
+            args.append(tag)
+        return [r["id"] for r in self.rows(
+            "SELECT p.id FROM s_posts p JOIN s_settings gs ON gs.guild=p.guild WHERE "+
+            " AND ".join(where)+" ORDER BY p.id DESC LIMIT ?",
+            *args,min(100,max(1,limit)))]
+
+    def react(self, post_id, viewer, guild, kind):
+        if not self.eligible(post_id,guild):
+            raise ValueError("Post unavailable.")
+        table={"like":"s_likes","save":"s_bookmarks"}.get(kind)
+        if not table:
+            raise ValueError("Unknown reaction.")
+        old=self.one(f"SELECT 1 AS yes FROM {table} WHERE post=? AND user=?",post_id,viewer)
+        if old:
+            self.sql(f"DELETE FROM {table} WHERE post=? AND user=?",post_id,viewer)
             return False
-        self.execute("""INSERT INTO orbit_partners(src,dst,status,created,updated)
-          VALUES(?,?,'pending',?,?)
-          ON CONFLICT(src,dst) DO UPDATE SET status='pending',updated=excluded.updated""",
-          src,dst,now,now)
+        self.sql(f"INSERT OR IGNORE INTO {table} VALUES(?,?,?)",post_id,viewer,int(time.time()))
         return True
-    def respond(self,src,dst,accept):
-        return self.execute("""UPDATE orbit_partners SET status=?,updated=?
-            WHERE src=? AND dst=? AND status='pending'""",
-            "accepted" if accept else "declined",int(time.time()),src,dst).rowcount==1
-    def partner(self,src,dst):
-        return self.one("SELECT * FROM orbit_partners WHERE src=? AND dst=?",src,dst)
-    def share(self,src,dst,now=None):
+
+    def reacted(self, post_id, viewer, kind):
+        table={"like":"s_likes","save":"s_bookmarks"}.get(kind)
+        return bool(table and self.one(f"SELECT 1 AS yes FROM {table} WHERE post=? AND user=?",post_id,viewer))
+
+    def following(self, viewer, target):
+        return bool(self.one("SELECT 1 AS yes FROM s_follows WHERE follower=? AND followee=?",viewer,target))
+
+    def follow(self, viewer, target):
+        if viewer==target:
+            raise ValueError("You cannot follow yourself.")
+        if self.following(viewer,target):
+            self.sql("DELETE FROM s_follows WHERE follower=? AND followee=?",viewer,target)
+            return False
+        self.sql("INSERT OR IGNORE INTO s_follows VALUES(?,?,?)",viewer,target,int(time.time()))
+        return True
+
+    def comment(self, post_id, guild, user, username, body, now=None):
         now=int(time.time()) if now is None else now
-        return self.execute("""UPDATE orbit_partners SET last_shared=?
-          WHERE src=? AND dst=? AND status='accepted'
-            AND last_shared+86400<=?""",now,src,dst,now).rowcount==1
-    def report(self,source,target,actor,reason):
-        return self.execute("""INSERT OR IGNORE INTO orbit_reports
-             (source,target,actor,reason,created) VALUES(?,?,?,?,?)""",
-             source,target,actor,reason,int(time.time())).rowcount>0
-    def counts(self):
-        r=self.one("SELECT COUNT(*) AS listed,COALESCE(SUM(shown),0) AS shown,COALESCE(SUM(opened),0) AS opened FROM orbit_ads WHERE live=1")
-        return r
+        if not self.eligible(post_id,guild):
+            raise ValueError("Post unavailable.")
+        if len(body.strip())<1 or len(body)>280:
+            raise ValueError("Comment must be 1–280 characters.")
+        last=self.one("SELECT stamp FROM s_comments WHERE post=? AND user=? ORDER BY id DESC LIMIT 1",
+                      post_id,user)
+        if last and now-last["stamp"]<10:
+            raise ValueError("Please leave 10 seconds between comments.")
+        return self.sql("INSERT INTO s_comments(post,user,username,body,stamp) VALUES(?,?,?,?,?)",
+                        post_id,user,username[:60],body,now).lastrowid
+
+    def comments(self, post_id, guild, limit=12):
+        if not self.eligible(post_id,guild):
+            return []
+        return self.rows("SELECT id,user,username,body,stamp FROM s_comments WHERE post=? ORDER BY id DESC LIMIT ?",
+                         post_id,min(30,max(1,limit)))
+
+    def delete(self, post_id, guild, actor, staff=False):
+        row=self.one("SELECT guild,author FROM s_posts WHERE id=?",post_id)
+        if not row or row["guild"]!=guild or (row["author"]!=actor and not staff):
+            return False
+        return bool(self.sql("DELETE FROM s_posts WHERE id=?",post_id).rowcount)
+
+    def hide(self, post_id, guild, hidden=True):
+        return bool(self.sql("UPDATE s_posts SET hidden=? WHERE id=? AND guild=?",
+                             int(hidden),post_id,guild).rowcount)
+
+    def report(self, post_id, guild, user, reason):
+        if not self.eligible(post_id,guild):
+            raise ValueError("Post unavailable.")
+        return bool(self.sql("INSERT OR IGNORE INTO s_reports(post,reporter,reason,created) VALUES(?,?,?,?)",
+                             post_id,user,reason[:280],int(time.time())).rowcount)
+
+    def reports(self, guild, limit=15):
+        return self.rows("""SELECT r.id, r.post, r.reporter, r.reason, r.created
+            FROM s_reports r JOIN s_posts p ON p.id=r.post
+            WHERE p.guild=? ORDER BY r.id DESC LIMIT ?""",guild,limit)
+
+    def profile(self, guild, user):
+        p=self.one("""SELECT COUNT(*) AS posts FROM s_posts
+            WHERE author=? AND guild=? AND hidden=0""",user,guild)
+        l=self.one("""SELECT COUNT(*) AS likes FROM s_likes l JOIN s_posts p ON p.id=l.post
+            WHERE p.author=? AND p.guild=? AND p.hidden=0""",user,guild)
+        f=self.one("SELECT COUNT(*) AS followers FROM s_follows WHERE followee=?",user)
+        return {"posts":p["posts"],"likes":l["likes"],"followers":f["followers"]}
+
     def close(self):
         self.db.close()
