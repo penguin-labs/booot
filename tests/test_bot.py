@@ -46,7 +46,7 @@ class DiscordTests(unittest.IsolatedAsyncioTestCase):
     async def test_startup(self):
         for guild in [0, 1234]:
             with patch("main.DEV_GUILD_ID", guild):
-                bot = main.Booot()
+                bot = main.Booot(":memory:")
                 try:
                     bot.tree.sync = AsyncMock(return_value=[])
                     await bot.setup_hook()
@@ -68,6 +68,22 @@ class DiscordTests(unittest.IsolatedAsyncioTestCase):
                             "mathdash",
                             "puzzle",
                             "hunt",
+                            "welcome",
+                            "automod",
+                            "mod",
+                            "cmd",
+                            "setup",
+                            "roles",
+                            "ticket",
+                            "remind",
+                            "rank",
+                            "leaderboard",
+                            "poll",
+                            "server",
+                            "color",
+                            "avatar",
+                            "profile",
+                            "ping",
                         },
                     )
                     self.assertFalse(bot.intents.members)

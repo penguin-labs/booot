@@ -160,10 +160,3 @@ class Arcade(commands.Cog):
     @limit(1, 8)
     async def mathdash(self, interaction: discord.Interaction):
         await play(interaction, "mathdash")
-
-    @app_commands.command(description="Get the studio and arcade command guide")
-    async def help(self, interaction: discord.Interaction):
-        await interaction.response.send_message(
-            "**BOOOT   /   Studio**\n/studio opens 40 poster designs and 32 effects. Pick a member or use your own avatar. Try /wanted, /album, /stats, /glitch or /meme.\n\n**Arcade**\n/puzzle · word pictures\n/hunt · odd symbol\n/mathdash · mental maths\n/reflex · wait for green\n/duel · silly contests\n/choose · comma-separated picks",
-            ephemeral=True,
-        )
