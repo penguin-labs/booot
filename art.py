@@ -3,7 +3,8 @@ import io
 import math
 import random
 from functools import lru_cache
-from PIL import Image,ImageDraw,ImageFont,ImageOps,ImageFilter,UnidentifiedImageError
+from PIL import Image,ImageDraw,ImageFont,ImageOps,ImageFilter,ImageEnhance,UnidentifiedImageError
+from icons import draw_icon
 
 W,H=960,1240
 NAVY="#101628"
@@ -110,23 +111,38 @@ def post_card(post,photo=None,avatar_bytes=None,liked=False,saved=False,followin
     im=Image.new("RGB",(W,H),PALE)
     d=ImageDraw.Draw(im)
     shade=ACCENTS[post["id"]%len(ACCENTS)]
-    d.rounded_rectangle((20,20,940,1220),radius=35,fill="#ffffff")
+    # Offset frame shadow gives the card depth without Discord's default embed.
+    d.rounded_rectangle((31,38,941,1222),radius=35,fill="#d6d9e5")
+    d.rounded_rectangle((20,20,934,1208),radius=35,fill="#ffffff")
+    d.rounded_rectangle((22,20,934,29),radius=3,fill=shade)
     a=avatar(avatar_bytes,post["author_name"]).resize((90,90))
     im.paste(a,(55,51))
     d.ellipse((54,50,146,142),outline=shade,width=5)
     para(d,post["author_name"],(167,61,650,50),32,NAVY,1)
     para(d,f"#{post['tag']}" if post["tag"] else "social / feed",(168,107,560,30),21,"#737c91",1,False)
-    d.rounded_rectangle((770,59,901,111),18,fill="#f1eefb")
-    para(d,"PUBLIC" if post["public"] else "LOCAL",(792,72,105,35),19,"#585078",1)
+    d.rounded_rectangle((763,61,902,119),18,fill="#e9effa" if post["public"] else "#f2e8ee")
+    draw_icon(d,"globe" if post["public"] else "lock",777,73,34,"#4b4c81")
+    para(d,"GLOBAL" if post["public"] else "LOCAL",(819,78,80,36),17,"#55516d",1)
     hero=_photo(photo)
     if hero is not None:
-        # Taller photo canvas, similar to an Instagram carousel card.
-        hero=ImageOps.contain(hero,(880,760),Image.Resampling.LANCZOS)
-        back=ImageOps.fit(hero,(880,760),Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(34))
-        im.paste(back,(40,164))
-        x=40+(880-hero.width)//2
-        y=164+(760-hero.height)//2
-        im.paste(hero,(x,y))
+        # Lossless crop geometry, bounded high-quality blur and portrait-safe framing.
+        hero=ImageEnhance.Contrast(hero).enhance(1.035)
+        background=ImageOps.fit(hero,(880,760),Image.Resampling.LANCZOS)
+        background=background.filter(ImageFilter.GaussianBlur(27))
+        mask=Image.new("L",(880,760),0)
+        ImageDraw.Draw(mask).rounded_rectangle((0,0,879,759),radius=29,fill=255)
+        im.paste(background,(40,164),mask)
+        foreground=ImageOps.contain(hero,(842,720),Image.Resampling.LANCZOS)
+        x=40+(880-foreground.width)//2
+        y=164+(760-foreground.height)//2
+        d=ImageDraw.Draw(im)
+        d.rounded_rectangle((x-7,y-7,x+foreground.width+7,y+foreground.height+7),
+                            radius=13,fill="#fffdfd",outline=shade,width=2)
+        im.paste(foreground,(x,y))
+        d=ImageDraw.Draw(im)
+        d.rounded_rectangle((64,843,205,902),radius=19,fill="#131829")
+        draw_icon(d,"camera",79,854,38,"#a0fff0")
+        para(d,"PHOTO",(126,859,71,28),19,"#ffffff",1)
     else:
         bg=image_backdrop(post["id"]%6,post["id"])
         im.paste(bg.resize((880,760)),(40,164))
@@ -163,16 +179,17 @@ def post_card(post,photo=None,avatar_bytes=None,liked=False,saved=False,followin
         else:
             d.rounded_rectangle((91,266,857,816),radius=radius,fill=back,outline="#fb62c7",width=6)
             d.arc((590,279,843,528),30,280,fill="#67f9e1",width=16)
+        # A graphic quote motif makes the six text templates feel like real prints.
+        draw_icon(d,"sparkle",742,313,57,shade)
         para(d,post["caption"],(160,359,655,370),68,front,6)
     d=ImageDraw.Draw(im)
     d.rounded_rectangle((40,936,920,1190),radius=28,fill="#f4f5fa")
-    # Little vector heart at top of actions strip
-    d.ellipse((73,969,107,1003),outline=shade if liked else "#687286",width=5)
-    d.ellipse((97,969,131,1003),outline=shade if liked else "#687286",width=5)
-    d.polygon([(69,991),(103,1032),(136,991)],fill=shade if liked else "#687286")
-    para(d,f"{post['likes']} loves  /  {post['comments']} comments",(171,973,460,44),26,NAVY,1)
-    d.rounded_rectangle((749,970,885,1012),15,fill=shade)
-    para(d,f"{index+1} / {total}",(784,977,95,35),19,"#ffffff",1)
+    draw_icon(d,"heart",75,970,61,shade if liked else "#62708f",fill=liked)
+    draw_icon(d,"chat",215,975,49,"#62708f")
+    draw_icon(d,"bookmark",345,973,53,shade if saved else "#62708f",fill=saved)
+    para(d,f"{post['likes']} likes · {post['comments']} comments",(430,980,290,42),23,NAVY,1)
+    d.rounded_rectangle((745,970,882,1024),15,fill=shade)
+    para(d,f"{index+1} / {total}",(780,982,99,36),22,"#ffffff",1)
     d.line((67,1047,884,1047),fill="#e0e1e9",width=2)
     if hero is not None:
         para(d,post["caption"] or "(photo post)",(70,1061,810,112),26,NAVY,3,False)
@@ -240,5 +257,6 @@ def help_card():
         para(d,title,(84,y+12,740,42),31,"#ffffff",1)
         para(d,desc,(85,y+61,770,43),21,"#dedaf5",1,False)
     d.rounded_rectangle((62,813,900,927),radius=22,fill="#fff0d8")
-    para(d,"🌐 Global by default · /post public:false for server-only",(83,830,792,70),23,"#29213f",2,False)
+    draw_icon(d,"globe",82,839,48,"#685c93")
+    para(d,"Global by default · /post public:false for server-only",(151,838,712,60),22,"#29213f",2,False)
     return img

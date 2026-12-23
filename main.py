@@ -29,7 +29,7 @@ class SocialHub(commands.Cog):
         topic=topic.strip().lower().lstrip("#")
         if topic and not TOPIC.fullmatch(topic):
             return await i.response.send_message("Topic must be 1–24 letters, digits, _ or -.",ephemeral=True)
-        await i.response.defer(ephemeral=True,thinking=True)
+        await i.response.defer(thinking=True)
         await Feed(self.bot,i.guild_id,i.user.id,mode,topic).draw(i)
 
     @app.command(description="Share a photo or story globally by default; set public:false to keep it in this server")
@@ -47,7 +47,7 @@ class SocialHub(commands.Cog):
                 "Add a photo or caption. For a text-only story, tap **Share Text** in /feed.",
                 ephemeral=True
             )
-        await i.response.defer(ephemeral=True,thinking=True)
+        await i.response.defer(thinking=True)
         try:
             pixels=await from_attachment(photo)
             post_id=self.bot.store.publish(i.guild_id,i.user.id,i.user.display_name,
@@ -64,13 +64,13 @@ class SocialHub(commands.Cog):
         await i.followup.send(
             f"**Published post #{post_id}** to {'the global network 🌐' if public else 'this server only 🔒'}! "
             "Use /feed to browse, edit reactions or leave comments.",
-            file=card,ephemeral=True
+            file=card
         )
 
     @app.command(description="Illustrated guide, privacy explanation and instant feed shortcuts")
     async def help(self,i:discord.Interaction):
         from views import HelpPanel
-        await i.response.defer(ephemeral=True,thinking=True)
+        await i.response.defer(thinking=True)
         panel=HelpPanel(self.bot,i.user.id,i.guild_id)
         f=await render_png(art.help_card)
         panel.message=await i.edit_original_response(
@@ -87,10 +87,10 @@ class SocialHub(commands.Cog):
         photos=s.rows("""SELECT id,caption,photo FROM s_posts
              WHERE guild=? AND author=? AND hidden=0 ORDER BY id DESC LIMIT 3""",
              i.guild_id,u.id)
-        await i.response.defer(ephemeral=True,thinking=True)
+        await i.response.defer(thinking=True)
         f=await render_png(art.profile_card,u.display_name,stats,photos,
                            await avatar_bytes(self.bot,u.id))
-        await i.followup.send(file=f,ephemeral=True)
+        await i.followup.send(file=f)
 
     @app.command(description="Manage posting, global discovery and reported posts")
     @app.choices(action=[app.Choice(name=t.title(),value=t)

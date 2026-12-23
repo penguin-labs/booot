@@ -1,47 +1,47 @@
-# SocialCanvas — Discord's visual social feed
+# SocialCanvas — Image-first Discord social network
 
-A photo-first, Instagram-like experience inside Discord. **Five commands**, a button-driven gallery, personal recommendations, trending stories, rich Pillow graphics, and persistent **SQLite** storage.
+An Instagram-inspired visual feed **inside Discord**. **Everyone in a channel can see the post cards**, and anyone can like, bookmark, follow, comment, mute or report a visible post. The user who opened the feed controls Next/Previous to avoid navigation fights.
 
-## Quick start
+The visual feed uses **Pillow-rendered PNG attachments with vector icons** (heart, chat, bookmark, globe, camera, sparkle and more). It deliberately does **not** use the ordinary Discord Embed card template or an external website. The custom card art includes photo framing, paper-style text designs, vector symbols, typography and high-resolution image layouts.
 
-Open **/help** for an illustrated interactive guide with buttons to launch For You, Trending, posting tips and privacy controls.
+## Five commands
 
-- **/feed** — For You (recommended default), Trending, Explore All (latest globally eligible posts), My Server, Following, Saved, and My Posts. Search with the optional topic field. Browse with Previous/Next and refresh when new posts arrive.
-- **/post** — Publish a photo, a caption, or both. **Global sharing defaults to ON for new participating servers.** Set **public:false** to share in the home server only. Images up to 8 MB are re-encoded and stored in SQLite.
-- **/profile** — Illustrated author card showing posts, received likes, followers and a three-post preview.
-- **/settings** — Admin permissions: enable/disable posting, allow/restrict globally discoverable posts, review reports, hide or restore posts.
-- **/help** — Visual guide and shortcuts, plus explanation of global versus local audience.
+| Slash command | Description |
+|---|---|
+| /help | Public illustrated guide with shortcuts and privacy settings |
+| /feed | Public image gallery; For You recommendations (default), Trending, Explore All, My Server, Following, Saved, My Posts |
+| /post | Public image post preview with photo or text, topic and audience. Global by default for new participating servers; `public:false` keeps it local |
+| /profile | Public illustrated profile, latest images, likes and followers |
+| /settings | Private manager-only controls: disable publishing, global visibility, review reports, hide/restore posts |
 
-### Interactive feed controls
+Use **Share Text** from the gallery for a story without a photo. The modal asks for **global** (default) or **server** audience. Its resulting Pillow post appears publicly in the Discord channel. /feed and /profile responses are also visible to everyone. Every public interaction updates the original visual card while action-specific errors, reports, and admin controls remain private.
 
-Like, bookmark, follow creators, comment in a modal, view comments, report a post, delete your own post, mute a creator, dismiss content with **Not interested**, explore topic counts, and switch between seven feed modes. Text stories can be created via **Share Text**: a modal explicitly asks whether the audience is **global** (default) or **server**.
+## Recommendation algorithm
 
-### Recommendation algorithm
+For You ranks visible posts based on recency, capped like/comment activity, explicitly liked and bookmarked topics, followed authors, and small deterministic variation. It limits early recommendations from the same author. Trending weighs engagement and age within the past seven days. Explore All is chronological. "Not interested" and "Mute creator" persist **per user**, so they do not affect others.
 
-For You ranks up to 500 recent visible candidate posts based on freshness, logarithmically capped likes and comments, themes matching your **explicit** likes/saves, and followed authors. A small stable day-specific random term surfaces variety. It limits each author to two posts during the first 20 recommendations, reducing spam and domination. Trending uses the same private-safe visibility filtering, but only includes posts from the last seven days and weighs engagement and freshness.
+The visibility filter is applied **before ranking**. Posts belonging to a server with disabled global sharing never leak through recommendations. A server-only post stays local.
 
-No demographic profiling or message-content scraping. Explicit **Not interested** skips and creator mutes shape your recommendations. **Explore All** keeps a straightforward newest-first view; My Server is local.
+## Cross-server discovery
 
-### Global sharing and privacy
+**New servers have global sharing enabled by default, and new posts are global by default.** Every public post is visible in SocialCanvas feeds in other servers running the same bot. The /post command shows `public:true` by default and can be overridden by `public:false`.
 
-**New servers** have global discovery enabled by default. New /post submissions and text stories are globally visible by default **with clear audience controls**. Discord users in other servers running the same bot can view these public posts even if they are not members of the origin server. Private posts are visible only inside their original server.
+**Existing servers that explicitly disabled cross-server sharing retain that setting** after this update. An admin can use `/settings public:true` to join the global network. This does not make previously private posts public. Admins can disable visibility again; that immediately hides their posts from other servers.
 
-**Existing servers with a saved public:false setting remain opted out after upgrade**, avoiding silently overriding an admin decision. A manager can enable cross-server sharing with **/settings public:true**. This does **not** make existing private posts global. **/settings public:false** turns off the server's public visibility and blocks new global posts; **/post public:false** makes an individual post local.
+No unsolicited DMs, automatic server/channel broadcasts or cross-post spam. Members access the feed voluntarily. Images and text shared publicly are discoverable by users from other Discord servers connected to the bot, which is made clear in the Help menu.
 
-Unlike other Discord bots, posts are not broadcast into random channels or unsolicited DMs. Users open the feed voluntarily. Reports go to the original server's moderation queue.
+## SQLite and Railway
 
-## Railway and SQLite
+**No new env variables.** `DISCORD_TOKEN` is required. `DB_PATH` is optional; if omitted, uses `/data/verification.db` when the folder exists, otherwise `./social.sqlite3`. Optional `DEV_GUILD_ID` and `LOG_LEVEL` are supported as before.
 
-The existing **DISCORD_TOKEN** works unchanged. **DB_PATH** is optional; without it, the bot uses **/data/verification.db** if /data exists, or **./social.sqlite3** otherwise. Other optional existing variables: DEV_GUILD_ID and LOG_LEVEL.
+Keep a persistent Railway volume mounted at `/data` and run one worker replica. SQLite stores user IDs, profile names, post text, re-encoded image bytes, likes, bookmarks, follows, comments, skips, mutes and reports. Posts can be deleted, and moderators can hide/restores posts. All media remains in the DB until deleted.
 
-Use **one replica** and mount a Railway persistent volume at /data (or the directory containing DB_PATH). Otherwise database contents can be lost during redeployments. No external database service or API key is needed. All new schema tables are prefixed **s_** and do not delete previous bot tables.
+Python 3.12, discord.py, Pillow and python-dotenv. No Message Content or Server Members privileged intents. Set View Channel, Send Messages, Attach Files and Use Application Commands. Each interactive view expires after ten minutes; use /feed to create another.
 
-Run with Python 3.12, discord.py and Pillow. Use application commands/bot scopes. No Message Content or Server Members privileged intents required.
-
-Local tests:
+## Run tests
 
     python -m pip install -r requirements.txt
     python -m unittest discover -s tests -v
     python main.py
 
-Views last ten minutes; reopen /feed afterward. Uploaded images are constrained and re-encoded, but all media remains in SQLite until its post is deleted. Before opening to a large community, establish content and retention rules, backup procedures and moderation staffing. The recommendation algorithm is a transparent heuristic, not machine learning.
+Tested by GitHub Actions. A successful CI run is not proof of a live Discord/Railway deployment. Establish content moderation and data-retention rules before a large public launch.

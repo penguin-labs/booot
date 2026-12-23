@@ -46,12 +46,13 @@ class Owned(ui.View):
 class CommentModal(ui.Modal,title="Write a comment"):
     text=ui.TextInput(label="Your comment",style=discord.TextStyle.paragraph,max_length=280,
                       placeholder="Add something kind or useful…")
-    def __init__(self,feed,post_id):
+    def __init__(self,feed,post_id,user):
         super().__init__(timeout=180)
         self.feed=feed
         self.post_id=post_id
+        self.user=user
     async def on_submit(self,i):
-        if i.user.id!=self.feed.owner:
+        if i.user.id!=self.user:
             return await i.response.send_message("Not your feed.",ephemeral=True)
         try:
             i.client.store.comment(self.post_id,i.guild_id,i.user.id,
@@ -98,9 +99,16 @@ class TextPostModal(ui.Modal,title="Share a story • global by default"):
                                         str(self.caption.value).strip(),topic,public=scope=="global")
         except ValueError as e:
             return await i.response.send_message(str(e),ephemeral=True)
-        await i.response.send_message(
-            f"Text story **#{post}** published to **{'the global network' if scope=='global' else 'this server only'}**. "
-            "Use /feed to browse it.",ephemeral=True)
+        record=i.client.store.eligible(post,i.guild_id)
+        await i.response.defer(thinking=True)
+        f=await render_png(
+            art.post_card,record,None,await avatar_bytes(i.client,i.user.id),
+            False,False,False,0,1
+        )
+        await i.followup.send(
+            f"**Text story #{post}** · **{'🌐 Global network' if scope=='global' else '🔒 This server'}**",
+            file=f
+        )
 
 class DeleteConfirm(Owned):
     def __init__(self,owner,feed,post_id):
@@ -124,6 +132,26 @@ class DeleteConfirm(Owned):
         self.stop()
 
 class Feed(Owned):
+    async def interaction_check(self,i):
+        # Public image gallery: others can react, while navigation belongs to its opener.
+        if i.user.id==self.owner:
+            return True
+        action=(i.data or {}).get("custom_id","")
+        shared={
+            self.like.custom_id,self.save.custom_id,self.follow.custom_id,
+            self.comment.custom_id,self.comments.custom_id,self.report.custom_id,
+            self.topics.custom_id,self.help_button.custom_id,
+            self.less_like_this.custom_id,self.mute_creator.custom_id,
+            self.delete.custom_id
+        }
+        if action in shared:
+            return True
+        await i.response.send_message(
+            "Open **/feed** for your own recommendations and browsing controls.",
+            ephemeral=True
+        )
+        return False
+
     def __init__(self,bot,guild,owner,mode="for_you",tag=""):
         super().__init__(owner)
         self.bot=bot
@@ -139,8 +167,8 @@ class Feed(Owned):
     def update_buttons(self):
         self.prev.disabled=self.index==0
         self.next.disabled=self.index>=len(self.ids)-1
-        self.follow.disabled=not self.current or self.current["author"]==self.owner
-        self.mute_creator.disabled=not self.current or self.current["author"]==self.owner
+        self.follow.disabled=not self.current
+        self.mute_creator.disabled=not self.current
         self.less_like_this.disabled=not self.current
 
     async def draw(self,i):
@@ -179,15 +207,16 @@ class Feed(Owned):
                 store.reacted(post["id"],self.owner,"save"),
                 store.following(self.owner,post["author"]),self.index,len(self.ids)
             )
-            self.like.label="Unlike" if store.reacted(post["id"],self.owner,"like") else "Like"
-            self.save.label="Saved" if store.reacted(post["id"],self.owner,"save") else "Save"
-            self.follow.label="Following" if store.following(self.owner,post["author"]) else "Follow"
-            self.mute_creator.label="Unmute creator" if store.is_muted(self.owner,post["author"]) else "Mute creator"
+            # Generic labels stay accurate for every viewer of this public post.
+            self.like.label="Like"
+            self.save.label="Bookmark"
+            self.follow.label="Follow"
+            self.mute_creator.label="Mute creator"
             self.update_buttons()
             self.message=await i.edit_original_response(
                 content=f"**{MODES[self.mode]}**  ·  Post **#{post['id']}**  ·  "
                         f"{'🌐 Global network' if post['public'] else '🔒 This server only'}  ·  <t:{post['created']}:R>\n"
-                        "Use the buttons below to browse, react, or comment.",
+                        "Everyone can react to this Pillow card. The opener controls browsing.",
                 attachments=[file],view=self
             )
         finally:
@@ -206,27 +235,29 @@ class Feed(Owned):
     @ui.button(label="Like",emoji="❤️",row=0,style=discord.ButtonStyle.secondary)
     async def like(self,i,button):
         if self.current:
-            try:self.bot.store.react(self.current["id"],self.owner,self.guild,"like")
+            try:self.bot.store.react(self.current["id"],i.user.id,self.guild,"like")
             except ValueError as e:return await i.response.send_message(str(e),ephemeral=True)
         await self.draw(i)
 
     @ui.button(label="Save",emoji="🔖",row=0,style=discord.ButtonStyle.secondary)
     async def save(self,i,button):
         if self.current:
-            try:self.bot.store.react(self.current["id"],self.owner,self.guild,"save")
+            try:self.bot.store.react(self.current["id"],i.user.id,self.guild,"save")
             except ValueError as e:return await i.response.send_message(str(e),ephemeral=True)
         await self.draw(i)
 
     @ui.button(label="Follow",emoji="➕",row=0,style=discord.ButtonStyle.secondary)
     async def follow(self,i,button):
-        if self.current and self.current["author"]!=self.owner:
-            self.bot.store.follow(self.owner,self.current["author"])
+        if self.current and self.current["author"]!=i.user.id:
+            self.bot.store.follow(i.user.id,self.current["author"])
+        elif self.current:
+            return await i.response.send_message("You cannot follow yourself.",ephemeral=True)
         await self.draw(i)
 
     @ui.button(label="Comment",emoji="💬",row=1,style=discord.ButtonStyle.primary)
     async def comment(self,i,button):
         if not self.current:return await i.response.send_message("Nothing to comment on.",ephemeral=True)
-        await i.response.send_modal(CommentModal(self,self.current["id"]))
+        await i.response.send_modal(CommentModal(self,self.current["id"],i.user.id))
 
     @ui.button(label="Comments",row=1,style=discord.ButtonStyle.secondary)
     async def comments(self,i,button):
@@ -245,7 +276,7 @@ class Feed(Owned):
     @ui.button(label="Delete",row=1,style=discord.ButtonStyle.danger)
     async def delete(self,i,button):
         if not self.current:return await i.response.send_message("No post selected.",ephemeral=True)
-        mine=self.current["author"]==self.owner
+        mine=self.current["author"]==i.user.id
         staff=self.current["guild"]==self.guild and i.user.guild_permissions.manage_messages
         if not (mine and self.current["guild"]==self.guild or staff):
             return await i.response.send_message("Only the author or this server's moderators may delete that post.",ephemeral=True)
@@ -278,7 +309,12 @@ class Feed(Owned):
     async def less_like_this(self,i,button):
         if not self.current:
             return await i.response.send_message("No post selected.",ephemeral=True)
-        self.bot.store.skip(self.owner,self.current["id"],self.guild)
+        self.bot.store.skip(i.user.id,self.current["id"],self.guild)
+        if i.user.id!=self.owner:
+            return await i.response.send_message(
+                "This post will be skipped in **your** recommendations.",
+                ephemeral=True
+            )
         if self.current["id"] in self.ids:
             self.ids.remove(self.current["id"])
         self.index=min(self.index,max(len(self.ids)-1,0))
@@ -286,9 +322,14 @@ class Feed(Owned):
 
     @ui.button(label="Mute creator",emoji="🔕",row=3,style=discord.ButtonStyle.secondary)
     async def mute_creator(self,i,button):
-        if not self.current or self.current["author"]==self.owner:
+        if not self.current or self.current["author"]==i.user.id:
             return await i.response.send_message("Choose another creator.",ephemeral=True)
-        self.bot.store.mute(self.owner,self.current["author"])
+        muted=self.bot.store.mute(i.user.id,self.current["author"])
+        if i.user.id!=self.owner:
+            return await i.response.send_message(
+                "Creator muted in your feed." if muted else "Creator unmuted in your feed.",
+                ephemeral=True
+            )
         self.ids=self.bot.store.page(self.guild,self.owner,self.mode,self.tag)
         self.index=0
         await self.draw(i)
