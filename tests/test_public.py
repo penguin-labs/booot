@@ -57,3 +57,23 @@ class InteractionTests(unittest.IsolatedAsyncioTestCase):
             view.stop()
         finally:
             db.close()
+
+
+class MigrationTests(unittest.TestCase):
+    def test_existing_opt_out_stays_off_and_new_guild_starts_global(self):
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"old.sqlite3"
+            db=sqlite3.connect(path)
+            db.execute("CREATE TABLE s_settings(guild INTEGER PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, public INTEGER NOT NULL DEFAULT 0)")
+            db.execute("INSERT INTO s_settings(guild,enabled,public) VALUES(5,1,0)")
+            db.commit()
+            db.close()
+            store=Store(path)
+            try:
+                self.assertEqual(store.settings(5)["public"],0)
+                self.assertEqual(store.settings(99)["public"],1)
+            finally:
+                store.close()

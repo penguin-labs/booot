@@ -87,7 +87,9 @@ class Store:
         return [dict(r) for r in self.sql(query, *args).fetchall()]
 
     def ensure_guild(self, guild):
-        self.sql("INSERT OR IGNORE INTO s_settings(guild) VALUES(?)", guild)
+        # Supply explicit visibility to migrate an older table whose DEFAULT was 0.
+        # Existing guild rows are untouched, preserving each admin's prior decision.
+        self.sql("INSERT OR IGNORE INTO s_settings(guild,enabled,public) VALUES(?,1,1)", guild)
     
     def settings(self, guild):
         self.ensure_guild(guild)
