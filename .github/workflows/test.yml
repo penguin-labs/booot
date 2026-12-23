@@ -1,0 +1,32 @@
+name: Test Orbit
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Python dependencies and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-dejavu-core
+          python -m pip install -r requirements.txt
+      - name: Compile all source modules
+        run: python -m compileall -q .
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+      - name: Check creative pack count
+        run: |
+          python - <<'PY'
+          import creative
+          c=creative.stats()
+          assert sum(c.values())==3200, c
+          assert all(x==200 for x in c.values()), c
+          print(c)
+          PY

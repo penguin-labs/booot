@@ -1,9 +1,0 @@
-{
-  "description": "Sunset gradient",
-  "operation": "gradient",
-  "colors": [
-    "#260040",
-    "#f45254",
-    "#ffe678"
-  ]
-}

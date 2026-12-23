@@ -1,6 +1,7 @@
 .env
 .env.*
-*.db*
+*.db
+*.sqlite*
 __pycache__/
 .venv/
-.ruff_cache/
+.git/

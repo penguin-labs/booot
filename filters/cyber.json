@@ -1,9 +1,0 @@
-{
-  "description": "Neon city lights",
-  "operation": "gradient",
-  "colors": [
-    "#07052d",
-    "#0adad7",
-    "#ff42ce"
-  ]
-}

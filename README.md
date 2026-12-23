@@ -1,67 +1,52 @@
-# Booot • Discord community tools
+# Booot Orbit — an opt-in Discord discovery network
 
-Open **/help** or **!help** for the illustrated menu. Use **@Booot help** if ordinary prefixes are unavailable. The worker uses Python, discord.py, SQLite and Pillow.
+**Not another bump spam bot.** Orbit helps server owners make **beautiful unique ads**, find complementary communities, form mutually accepted partnerships and run curated recommendations in *channels they explicitly authorize*. No unsolicited DMs, scraping members, paid boosts or automated crossposting to unapproved places.
 
-![Server overview, command guide, member profile, case receipt, XP card and welcome banner](docs/preview.webp)
+## Highlights
 
-## First run
+- **12 actually different Pillow layouts**, not one recolored template: neon rings, offset editorial paper, cosmic star fields, blocky pixel panels, bento layout, retro terminal, sunset skyline, glass cards, monochrome print, botanical petals, brutalist graphics and record-store retro.
+- **3,200 hardcoded, individually usable creative idea packs**: 200 for each of 16 categories. Each contains a headline, a short ad hook and a design note. Ideas are loaded on demand, not turned into Python modules.
+- **Campaign studio** with interactive theme dropdown and copy remix, linked to your existing server icon. Campaign text, tags, category, invite and theme persist in SQLite.
+- **Fair discovery**: filtered by category and optional tag, blocked servers excluded, low exposure listings get priority. Spotlights break ties but never initiate messages.
+- **Invite integrity**: the campaign's official Discord invite is checked to belong to the listing server at creation and whenever a member requests it. Links appear only in a user's private interaction.
+- **Opt-in feed**: a server manager designates one channel and a digest interval of 6–168 hours. Up to three validated listings appear in a custom collage. **Nothing posts without an explicit opt-in.**
+- **Collaboration inbox**: owners propose, review and accept partnerships manually. Accepted partners can be featured in that server's opted-in digest channel, at most once per day.
+- **Reports and owner moderation**: report listings, block servers, and use bot-owner-only /safety queue and /safety hide. No public accusations or automatic punishment.
+- **Private metrics**: campaign card displays and link requests, never fabricated joins or estimated engagement.
 
-1. Keep your existing Railway service and DISCORD_TOKEN. Use one replica and mount a persistent volume at /data or the directory containing your DB_PATH. Without persistent storage, redeploying can lose settings, cases, scores, tickets, reminders and custom commands.
-2. Install the bot and applications.commands scopes. Start with View Channel, Send Messages and Attach Files. Grant feature permissions only where needed.
-3. For ordinary **!** commands enable Message Content Intent under [Discord Developer Portal](https://discord.com/developers/applications) → application → Bot. For greeting cards enable Server Members Intent. Restart after changes. The worker checks the application flags before connecting. Slash commands and direct bot mentions work without those switches.
-4. Check for the sync and Ready logs. Use /setup status. Choose a private staff channel with /setup logs and review who can read it. Enable features per server. Everything that automatically deletes messages starts off.
-5. Try /server, /profile and /color. In a test channel try /poll and /ticket open before announcing these to members.
+## Slash commands
 
-No new environment variables. DISCORD_TOKEN is required. Optional DEV_GUILD_ID scopes command sync and prefix handling to a test server. LOG_LEVEL defaults to INFO. DB_PATH defaults to /data/verification.db for compatibility. New hub_ tables are separate from legacy data. This version does not manage old verification roles or access gates.
-
-## Staff tools
-
-| Commands | Permissions and behaviour |
+| Group | Commands |
 | --- | --- |
-| /mod warn, note, history, case | Moderate Members. Warnings attempt a DM. Notes and cases are private to staff. |
-| /mod timeout, restore | Both staff and bot need Moderate Members. Timeout duration is in minutes. |
-| /mod kick, ban, unban | Corresponding kick or ban permission. Removal requires confirmation. Ban preserves chat history. |
-| /mod slowmode | Manage Channels. Set seconds to 0 to disable. |
-| /mod purge | Manage Messages and Read Message History. Checks the last 1–100 messages and skips pins and messages older than 13 days. |
-| /automod | Manage Server and Manage Messages. Bot needs Manage Messages. Toggle flood or mass-mention deletion for the current channel. Staff with Manage Messages are exempt. Turn both off to disable. |
-| /setup logs, levels, status | Manage Server. Omit the logs channel to disable staff reports. |
-| /welcome | Manage Server. Choose a channel for member banners or leave it blank to disable. |
+| Campaign | /campaign create, edit, style, studio, preview, stats, pause, spotlight, ideas |
+| Directory | /discover, /network, /guide, /block, /report |
+| Feeds | /feed enable, disable, preview, post |
+| Collaboration | /partner propose, inbox, reply, list, feature |
+| Owner safety | /safety queue, hide |
 
-Moderator and bot roles must outrank the target. Prefix staff actions **!warn @member reason** and **!timeout @member 5 reason** are public in the channel where typed. Use slash commands for private responses. AutoMod records deletions in case history. Flood mode drops the sixth and subsequent messages within five seconds per member per channel. Mass mentions count six or more distinct user IDs.
+## Setup on Railway
 
-## Community tools
+1. Keep the same existing **DISCORD_TOKEN**, **DB_PATH**, **DEV_GUILD_ID** and **LOG_LEVEL** variables; no new secrets or services are required. Only DISCORD_TOKEN is required.
+2. Set Railway to build the included Dockerfile, start with **python main.py**, one replica, and mount a persistent volume under /data (or the folder of your existing DB_PATH). The app uses new **orbit_** tables; previous tables remain untouched.
+3. In Discord invite the bot using **bot** and **applications.commands** scopes. The bot initially needs View Channel, Send Messages and Attach Files, with access granted to the digest channel.
+4. Run /campaign create using an invite **from that same server**, a concise description, a category, comma-separated tags and a theme.
+5. Run /campaign studio to design an ad. Save a layout through /campaign style. Try /discover to browse other enrolled communities.
+6. Optional: **/feed enable** requires Manage Server and Manage Channels in the channel chosen. To stop immediately, use /feed disable. Server admins explicitly decide if and where anything is posted.
 
-- **/roles offer** requires Manage Roles and Manage Server. Use a cosmetic role below staff and bot roles with no permissions or channel grants. The bot needs Manage Roles. Members use /roles list and /roles toggle. Review roles before changing permissions, as withdrawing one does not remove existing assignments.
-- **/ticket open** starts a private, non-invitable thread in the current text channel. The requester and staff with Manage Threads can access it. Grant the bot Create Private Threads, Send Messages in Threads and Manage Threads. Staff use /ticket list in the parent channel. /ticket close archives and locks the thread. No transcript is exported.
-- **/poll** takes 2–10 comma-separated choices and needs Send Polls. **/remind add**, list and cancel handle up to 20 private reminders per user. Delivery requires open DMs. Closed DMs discard the reminder.
-- **/rank** and **/leaderboard** use opt-in XP. Eligible messages in public text channels earn 10 XP at most once per minute per server. Scores use member IDs and timestamps. The bot stores no message history. Each level takes 500 XP.
-- **/studio** offers 40 posters and 32 effects. **/meme**, **/duel**, **/reflex**, **/hunt**, **/puzzle**, **/mathdash** and **/choose** remain available.
+The bot needs **no Message Content or Members privileged intents**. No prefix spam. If DEV_GUILD_ID is set, it syncs in that guild for fast testing; leave unset for global commands.
 
-## Commands and shortcuts
+### Privacy, moderation and platform limits
 
-118 executable slash paths share 97 top-level registrations. Prefix support uses a separate dispatcher with a shared limit of four calls per member per server in ten seconds.
+This network only advertises servers that opted in. Owners cannot advertise other servers, use @everyone in ads, or send unsolicited DMs. The bot never requests server member lists. Digest interval minimum is six hours. Campaign exposure counts record rendered cards, not verified human visits. Report details and Discord IDs are stored until manually cleared. Review Discord platform policies before listing any sensitive or age-restricted communities.
 
-Managers can use **/cmd save** with a name such as **rules** and a response like **Welcome {user} to {server}. Please read the pinned message in {channel}.** Members can then type **!rules**, **!cmd rules** or **/cmd run**. Browse with **!commands** or **/cmd list**. Built-in names win collisions. Remove a custom response with **/cmd delete**. Responses are plain templates, with mentions suppressed.
+Existing server-specific channel roles and permission gates are not changed.
 
-| Prefix examples | What they do |
-| --- | --- |
-| !server, !profile @member, !avatar, !ping, !rank | Server info and member utilities |
-| !wanted @member, !comic, !meme hello | Studio styles and captions |
-| !zones kolkata | Find matching timezone identifiers |
-| !time-asia-kolkata | Current local time |
-| !when-asia-kolkata 2027-02-01 18:30 | Render a local event time in each reader's Discord timezone |
-| !local-asia-kolkata 1800000000 | Convert Unix seconds to a city clock |
-| !units, !convert km mi 10, !km-to-mi 10 | List units or convert between compatible units |
+### Local testing
 
-The tested catalog contains 86 base and image shortcuts, 630 unit pairs and 1,470 timezone shortcuts. Regional names include aliases and vary with the installed timezone database. The worker generates the lookup tables at startup. These are variants of shared tools. Server-defined responses are additional.
-
-## Development
-
-Use Python 3.12, DejaVu Sans and system tzdata. The Dockerfile installs the runtime dependencies. For local runs use a writable DB_PATH such as ./local.db and keep .env private.
+Requires Python 3.12, Pillow, discord.py and DejaVu Sans. Run:
 
     python -m pip install -r requirements.txt
     python -m unittest discover -s tests -v
-    python -m docs.preview
     python main.py
 
-The offline suite mocks Discord sync. Test live permissions and member events in a test guild before broad deployment. Back up the volume before moving services. Cases and custom responses persist until removed from storage.
+For local development, DB_PATH=./orbit.sqlite3 avoids writing to /data. Never commit a real .env or bot token.
